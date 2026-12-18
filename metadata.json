@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Clinic — Doctor Appointment Scheduler",
+  "description": "Offline-ready clinic appointment scheduler managing multiple doctors, 30-minute slots with lunch breaks, conflict prevention, rescheduling, cancellation, and persistent storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

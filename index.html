@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Meridian Clinic — Doctor Appointment Scheduler</title>
+    <meta
+      name="description"
+      content="Offline-ready clinic appointment scheduler managing multiple doctors, 30-minute slots with lunch breaks, conflict prevention, rescheduling, cancellation, and persistent storage."
+    />
+    <meta property="og:title" content="Meridian Clinic — Doctor Appointment Scheduler" />
+    <meta
+      property="og:description"
+      content="Manage doctor schedules, 30-minute clinic slots, bookings, rescheduling, and cancellations locally."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./scheduler.js" defer></script>
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to scheduler</a>
+
+    <header class="top-bar">
+      <div class="container top-bar-inner">
+        <a href="#main-content" class="brand-wordmark">Meridian Clinic</a>
+
+        <nav class="top-nav" aria-label="Primary">
+          <a href="#schedule-section" class="nav-link">Schedule</a>
+          <a href="#booking-section" class="nav-link">Book Slot</a>
+          <a href="#appointments-section" class="nav-link">Appointments</a>
+        </nav>
+
+        <div class="top-actions">
+          <button
+            type="button"
+            id="theme-toggle-btn"
+            class="btn btn-secondary btn-sm"
+            aria-pressed="false"
+            aria-label="Switch to dark theme"
+          >
+            Dark Mode
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content" class="container main-content">
+      <section class="page-intro" aria-labelledby="page-title">
+        <div class="page-intro-text">
+          <h1 id="page-title" class="page-title">Doctor Appointment Scheduler</h1>
+          <p class="page-subtitle">
+            Clinic hours Monday – Saturday, 9:00 AM – 5:00 PM · Lunch break 1:00 PM – 2:00 PM · Closed Sundays
+          </p>
+        </div>
+        <div class="page-intro-meta" id="current-clock-display" aria-live="off"></div>
+      </section>
+
+      <div
+        id="status-banner"
+        class="status-banner"
+        role="status"
+        aria-live="polite"
+        hidden
+      >
+        <span id="status-banner-text"></span>
+        <button
+          type="button"
+          id="status-banner-close"
+          class="btn-icon-text"
+          aria-label="Dismiss notification"
+        >
+          Dismiss
+        </button>
+      </div>
+
+      <section class="kpi-strip" aria-label="Appointment summary">
+        <div class="kpi-item">
+          <span class="kpi-label">Appointments Today</span>
+          <strong class="kpi-value tabular" id="kpi-today-count" data-testid="kpi-today">0</strong>
+          <span class="kpi-note" id="kpi-today-date">Scheduled for today</span>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">Upcoming Appointments</span>
+          <strong class="kpi-value tabular" id="kpi-upcoming-count" data-testid="kpi-upcoming">0</strong>
+          <span class="kpi-note">Future slots from current time</span>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">Selected Day Availability</span>
+          <strong class="kpi-value tabular" id="kpi-open-slots" data-testid="kpi-open-slots">0 / 14</strong>
+          <span class="kpi-note" id="kpi-open-slots-note">Free slots for active doctor</span>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">Clinic Doctors</span>
+          <strong class="kpi-value tabular" id="kpi-doctor-count" data-testid="kpi-doctors">4</strong>
+          <span class="kpi-note">Active roster across specialties</span>
+        </div>
+      </section>
+
+      <div class="workspace-grid">
+        <section
+          id="schedule-section"
+          class="panel schedule-panel"
+          aria-labelledby="schedule-heading"
+        >
+          <div class="panel-header">
+            <div>
+              <h2 id="schedule-heading" class="panel-title">Daily Slot Availability</h2>
+              <p class="panel-desc">
+                Select a doctor and date, then click any free 30-minute slot to prepare a booking.
+              </p>
+            </div>
+            <button
+              type="button"
+              id="open-add-doctor-btn"
+              class="btn btn-secondary btn-sm"
+            >
+              Add Doctor
+            </button>
+          </div>
+
+          <div class="doctor-selector-block">
+            <span class="section-micro-label" id="doctor-tabs-label">Select Doctor</span>
+            <div
+              id="doctor-roster-list"
+              class="doctor-roster"
+              role="group"
+              aria-labelledby="doctor-tabs-label"
+            ></div>
+          </div>
+
+          <div class="date-toolbar">
+            <div class="date-nav-group">
+              <button
+                type="button"
+                id="prev-day-btn"
+                class="btn btn-secondary btn-sm"
+                aria-label="Previous day"
+              >
+                Prev Day
+              </button>
+              <div class="date-input-wrap">
+                <label for="board-date-input" class="sr-only">Schedule date</label>
+                <input
+                  type="date"
+                  id="board-date-input"
+                  class="form-control tabular"
+                />
+              </div>
+              <button
+                type="button"
+                id="next-day-btn"
+                class="btn btn-secondary btn-sm"
+                aria-label="Next day"
+              >
+                Next Day
+              </button>
+              <button
+                type="button"
+                id="today-btn"
+                class="btn btn-ghost btn-sm"
+              >
+                Today
+              </button>
+            </div>
+            <div class="selected-day-summary">
+              <strong id="board-date-readable" class="selected-day-title"></strong>
+              <span id="board-availability-meta" class="selected-day-meta tabular"></span>
+            </div>
+          </div>
+
+          <div class="slot-legend" aria-label="Slot status legend">
+            <span class="legend-item">
+              <span class="legend-swatch swatch-free" aria-hidden="true"></span>
+              Free
+            </span>
+            <span class="legend-item">
+              <span class="legend-swatch swatch-selected" aria-hidden="true"></span>
+              Selected
+            </span>
+            <span class="legend-item">
+              <span class="legend-swatch swatch-booked" aria-hidden="true"></span>
+              Booked
+            </span>
+            <span class="legend-item">
+              <span class="legend-swatch swatch-past" aria-hidden="true"></span>
+              Past
+            </span>
+            <span class="legend-item">
+              <span class="legend-swatch swatch-lunch" aria-hidden="true"></span>
+              Lunch Break
+            </span>
+          </div>
+
+          <div id="slot-board-container" class="slot-board" data-testid="slot-board"></div>
+        </section>
+
+        <section
+          id="booking-section"
+          class="panel booking-panel"
+          aria-labelledby="booking-heading"
+        >
+          <div class="panel-header">
+            <div>
+              <h2 id="booking-heading" class="panel-title">Book Appointment</h2>
+              <p class="panel-desc">
+                Enter patient details and confirm a valid upcoming slot.
+              </p>
+            </div>
+          </div>
+
+          <form id="booking-form" class="form-stack" novalidate>
+            <div
+              id="booking-form-alert"
+              class="form-alert"
+              role="alert"
+              hidden
+            ></div>
+
+            <div class="form-field">
+              <label for="patient-name" class="form-label">Patient Name</label>
+              <input
+                type="text"
+                id="patient-name"
+                name="patientName"
+                class="form-control"
+                placeholder="e.g. Jordan Rivera"
+                autocomplete="name"
+                maxlength="80"
+                required
+                aria-describedby="patient-name-hint patient-name-error"
+              />
+              <span id="patient-name-hint" class="field-hint">
+                Letters, spaces, hyphens, or apostrophes (2–80 characters).
+              </span>
+              <span id="patient-name-error" class="field-error" aria-live="polite"></span>
+            </div>
+
+            <div class="form-field">
+              <label for="patient-phone" class="form-label">Phone Number</label>
+              <input
+                type="tel"
+                id="patient-phone"
+                name="phone"
+                class="form-control tabular"
+                placeholder="e.g. (415) 555-0184"
+                autocomplete="tel"
+                maxlength="25"
+                required
+                aria-describedby="patient-phone-hint patient-phone-error"
+              />
+              <span id="patient-phone-hint" class="field-hint">
+                7–15 digits. Identifies the patient to prevent overlapping bookings across doctors.
+              </span>
+              <span id="patient-phone-error" class="field-error" aria-live="polite"></span>
+            </div>
+
+            <div class="form-field">
+              <label for="booking-doctor" class="form-label">Doctor</label>
+              <select
+                id="booking-doctor"
+                name="doctorId"
+                class="form-control"
+                required
+                aria-describedby="booking-doctor-error"
+              ></select>
+              <span id="booking-doctor-error" class="field-error" aria-live="polite"></span>
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-field">
+                <label for="booking-date" class="form-label">Date</label>
+                <input
+                  type="date"
+                  id="booking-date"
+                  name="date"
+                  class="form-control tabular"
+                  required
+                  aria-describedby="booking-date-hint booking-date-error"
+                />
+                <span id="booking-date-hint" class="field-hint">Mon – Sat only</span>
+                <span id="booking-date-error" class="field-error" aria-live="polite"></span>
+              </div>
+
+              <div class="form-field">
+                <label for="booking-slot" class="form-label">Time Slot</label>
+                <select
+                  id="booking-slot"
+                  name="slot"
+                  class="form-control tabular"
+                  required
+                  aria-describedby="booking-slot-hint booking-slot-error"
+                ></select>
+                <span id="booking-slot-hint" class="field-hint">30-min slots (1–2 PM lunch)</span>
+                <span id="booking-slot-error" class="field-error" aria-live="polite"></span>
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" id="book-submit-btn" class="btn btn-primary">
+                Book Appointment
+              </button>
+              <button type="reset" id="book-reset-btn" class="btn btn-secondary">
+                Reset Form
+              </button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section
+        id="appointments-section"
+        class="panel appointments-panel"
+        aria-labelledby="appointments-heading"
+      >
+        <div class="panel-header appointments-header">
+          <div>
+            <h2 id="appointments-heading" class="panel-title">Scheduled Appointments</h2>
+            <p class="panel-desc" id="appointments-count-summary">
+              Showing all scheduled clinic visits.
+            </p>
+          </div>
+          <div class="appointments-header-actions">
+            <button
+              type="button"
+              id="load-sample-btn"
+              class="btn btn-ghost btn-sm"
+            >
+              Load Sample Data
+            </button>
+            <button
+              type="button"
+              id="clear-all-btn"
+              class="btn btn-secondary btn-sm"
+            >
+              Clear All
+            </button>
+          </div>
+        </div>
+
+        <div class="filters-bar">
+          <div class="filter-search">
+            <label for="appointment-search" class="sr-only">Search by patient name or phone</label>
+            <input
+              type="search"
+              id="appointment-search"
+              class="form-control"
+              placeholder="Search patient name or phone..."
+            />
+          </div>
+
+          <div class="filter-doctor">
+            <label for="filter-doctor-select" class="sr-only">Filter by doctor</label>
+            <select id="filter-doctor-select" class="form-control">
+              <option value="all">All Doctors</option>
+            </select>
+          </div>
+
+          <div class="segmented-control" role="group" aria-label="Filter appointments by timeframe">
+            <button type="button" class="seg-btn is-active" data-scope="all">All</button>
+            <button type="button" class="seg-btn" data-scope="today">Today</button>
+            <button type="button" class="seg-btn" data-scope="upcoming">Upcoming</button>
+            <button type="button" class="seg-btn" data-scope="past">Past</button>
+          </div>
+        </div>
+
+        <div class="table-wrap" id="appointments-table-wrap">
+          <table class="appointments-table" aria-describedby="appointments-count-summary">
+            <thead>
+              <tr>
+                <th scope="col">Date &amp; Time</th>
+                <th scope="col">Patient</th>
+                <th scope="col">Doctor</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="appointments-tbody" data-testid="appointments-tbody"></tbody>
+          </table>
+        </div>
+
+        <div id="appointments-empty" class="empty-state" hidden>
+          <p class="empty-title" id="empty-state-title">No appointments found</p>
+          <p class="empty-desc" id="empty-state-desc">
+            Select a free slot above to book an appointment or adjust your filters.
+          </p>
+          <div class="empty-actions">
+            <button type="button" id="empty-reset-filters-btn" class="btn btn-secondary btn-sm" hidden>
+              Reset Filters
+            </button>
+            <button type="button" id="empty-focus-booking-btn" class="btn btn-primary btn-sm">
+              Book Appointment
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <span>Meridian Clinic Appointment Scheduler</span>
+        <span>All schedules stored locally in your browser</span>
+      </div>
+    </footer>
+
+    <dialog id="reschedule-dialog" class="modal-dialog" aria-labelledby="reschedule-title">
+      <form id="reschedule-form" class="modal-content" novalidate>
+        <div class="modal-header">
+          <h3 id="reschedule-title" class="modal-title">Reschedule Appointment</h3>
+          <button
+            type="button"
+            class="btn-icon-text"
+            data-close-dialog="reschedule-dialog"
+            aria-label="Close reschedule dialog"
+          >
+            Close
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <div id="reschedule-current-summary" class="current-booking-box"></div>
+          <div id="reschedule-alert" class="form-alert" role="alert" hidden></div>
+
+          <input type="hidden" id="reschedule-id" />
+
+          <div class="form-field">
+            <label for="reschedule-doctor" class="form-label">Doctor</label>
+            <select id="reschedule-doctor" class="form-control" required></select>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-field">
+              <label for="reschedule-date" class="form-label">New Date</label>
+              <input type="date" id="reschedule-date" class="form-control tabular" required />
+              <span class="field-hint">Mon – Sat, no past dates</span>
+            </div>
+
+            <div class="form-field">
+              <label for="reschedule-slot" class="form-label">New Time Slot</label>
+              <select id="reschedule-slot" class="form-control tabular" required></select>
+              <span class="field-hint">Lunch 1:00 – 2:00 PM unavailable</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-close-dialog="reschedule-dialog"
+          >
+            Cancel
+          </button>
+          <button type="submit" id="reschedule-confirm-btn" class="btn btn-primary">
+            Save New Slot
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="cancel-dialog" class="modal-dialog" aria-labelledby="cancel-title">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 id="cancel-title" class="modal-title">Cancel Appointment</h3>
+          <button
+            type="button"
+            class="btn-icon-text"
+            data-close-dialog="cancel-dialog"
+            aria-label="Close cancel dialog"
+          >
+            Close
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-copy">
+            Are you sure you want to cancel this appointment? The time slot will become free immediately.
+          </p>
+          <div id="cancel-summary-box" class="current-booking-box"></div>
+        </div>
+        <div class="modal-footer">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-close-dialog="cancel-dialog"
+          >
+            Keep Appointment
+          </button>
+          <button type="button" id="confirm-cancel-btn" class="btn btn-danger">
+            Confirm Cancellation
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="add-doctor-dialog" class="modal-dialog" aria-labelledby="add-doctor-title">
+      <form id="add-doctor-form" class="modal-content" novalidate>
+        <div class="modal-header">
+          <h3 id="add-doctor-title" class="modal-title">Add Clinic Doctor</h3>
+          <button
+            type="button"
+            class="btn-icon-text"
+            data-close-dialog="add-doctor-dialog"
+            aria-label="Close add doctor dialog"
+          >
+            Close
+          </button>
+        </div>
+        <div class="modal-body">
+          <div id="add-doctor-alert" class="form-alert" role="alert" hidden></div>
+          <div class="form-field">
+            <label for="new-doctor-name" class="form-label">Doctor Name</label>
+            <input
+              type="text"
+              id="new-doctor-name"
+              class="form-control"
+              placeholder="e.g. Dr. Hannah Cho"
+              maxlength="80"
+              required
+            />
+            <span class="field-hint">"Dr." prefix will be added automatically if omitted.</span>
+          </div>
+          <div class="form-field">
+            <label for="new-doctor-specialty" class="form-label">Specialty</label>
+            <input
+              type="text"
+              id="new-doctor-specialty"
+              class="form-control"
+              placeholder="e.g. Orthopedics"
+              maxlength="60"
+              required
+            />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-close-dialog="add-doctor-dialog"
+          >
+            Cancel
+          </button>
+          <button type="submit" class="btn btn-primary">Add to Roster</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="clear-all-dialog" class="modal-dialog" aria-labelledby="clear-all-title">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 id="clear-all-title" class="modal-title">Clear All Appointments</h3>
+          <button
+            type="button"
+            class="btn-icon-text"
+            data-close-dialog="clear-all-dialog"
+            aria-label="Close clear all dialog"
+          >
+            Close
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-copy">
+            This will remove all scheduled appointments and free every slot across all doctors. Doctor records will be kept.
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-close-dialog="clear-all-dialog"
+          >
+            Cancel
+          </button>
+          <button type="button" id="confirm-clear-all-btn" class="btn btn-danger">
+            Clear All Appointments
+          </button>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>
