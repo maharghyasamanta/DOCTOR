@@ -2,10 +2,9 @@
   'use strict';
 
   var STORAGE_KEYS = {
-    appointments: 'meridian_clinic_v1_appointments',
-    doctors: 'meridian_clinic_v1_doctors',
-    theme: 'meridian_clinic_v1_theme',
-    seeded: 'meridian_clinic_v1_seeded'
+    appointments: 'meridian_clinic_v2_appointments',
+    nextBookingSeq: 'meridian_clinic_v2_next_seq',
+    theme: 'meridian_clinic_v2_theme'
   };
 
   var SCHEDULE_CONFIG = {
@@ -14,29 +13,23 @@
     lunchStartHour: 13,
     lunchEndHour: 14,
     slotMinutes: 30,
-    minYear: 2000,
-    maxYear: 2100
+    centuryBase: 2000
   };
 
   var DEFAULT_DOCTORS = [
     {
-      id: 'doc-maya-lin',
-      name: 'Dr. Maya Lin',
-      specialty: 'General Medicine'
-    },
-    {
-      id: 'doc-arjun-patel',
-      name: 'Dr. Arjun Patel',
+      id: 'doc-ansh-rao',
+      name: 'Ansh Rao',
       specialty: 'Cardiology'
     },
     {
-      id: 'doc-elena-vance',
-      name: 'Dr. Elena Vance',
+      id: 'doc-maharghya-samanta',
+      name: 'Maharghya Samanta',
       specialty: 'Dermatology'
     },
     {
-      id: 'doc-samuel-okafor',
-      name: 'Dr. Samuel Okafor',
+      id: 'doc-debarshi',
+      name: 'Debarshi',
       specialty: 'Pediatrics'
     }
   ];
@@ -132,35 +125,32 @@
     SLOT_MAP[slot.code] = slot;
   });
 
-  function formatDateISO(dateObj) {
-    return (
-      String(dateObj.getFullYear()) +
-      '-' +
-      pad2(dateObj.getMonth() + 1) +
-      '-' +
-      pad2(dateObj.getDate())
-    );
+  // Strict timezone-safe dd-mm-yy date builders (never uses Date.parse or UTC string parsing)
+  function formatDateDDMMYY(dateObj) {
+    var day = pad2(dateObj.getDate());
+    var month = pad2(dateObj.getMonth() + 1);
+    var yy = pad2(dateObj.getFullYear() % 100);
+    return day + '-' + month + '-' + yy;
   }
 
-  function parseISODate(dateStr) {
+  function parseDDMMYY(dateStr) {
     if (typeof dateStr !== 'string') {
       return null;
     }
     var trimmed = dateStr.trim();
-    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    var match = /^(\d{2})-(\d{2})-(\d{2})$/.exec(trimmed);
     if (!match) {
       return null;
     }
-    var year = Number(match[1]);
+    var day = Number(match[1]);
     var month = Number(match[2]);
-    var day = Number(match[3]);
+    var yy = Number(match[3]);
+    var year = SCHEDULE_CONFIG.centuryBase + yy;
 
     if (
-      !Number.isInteger(year) ||
-      !Number.isInteger(month) ||
       !Number.isInteger(day) ||
-      year < SCHEDULE_CONFIG.minYear ||
-      year > SCHEDULE_CONFIG.maxYear ||
+      !Number.isInteger(month) ||
+      !Number.isInteger(yy) ||
       month < 1 ||
       month > 12 ||
       day < 1 ||
@@ -177,53 +167,85 @@
     ) {
       return null;
     }
-    return localDate;
+
+    return {
+      day: day,
+      month: month,
+      year: year,
+      ddmmyy: pad2(day) + '-' + pad2(month) + '-' + pad2(yy),
+      iso: String(year) + '-' + pad2(month) + '-' + pad2(day),
+      sortKey: year * 10000 + month * 100 + day,
+      dayOfWeek: localDate.getDay(),
+      localDate: localDate
+    };
   }
 
-  function isSunday(dateStr) {
-    var parsed = parseISODate(dateStr);
+  function isoToDDMMYY(isoStr) {
+    if (typeof isoStr !== 'string') {
+      return null;
+    }
+    var trimmed = isoStr.trim();
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (!match) {
+      return null;
+    }
+    var year = Number(match[1]);
+    var month = Number(match[2]);
+    var day = Number(match[3]);
+    if (year < 2000 || year > 2099) {
+      return null;
+    }
+    var ddmmyy = pad2(day) + '-' + pad2(month) + '-' + pad2(year % 100);
+    var verified = parseDDMMYY(ddmmyy);
+    return verified ? verified.ddmmyy : null;
+  }
+
+  function ddmmyyToISO(ddmmyyStr) {
+    var parsed = parseDDMMYY(ddmmyyStr);
+    return parsed ? parsed.iso : '';
+  }
+
+  function isSunday(ddmmyyStr) {
+    var parsed = parseDDMMYY(ddmmyyStr);
     if (!parsed) {
       return false;
     }
-    return parsed.getDay() === 0;
+    return parsed.dayOfWeek === 0;
   }
 
-  function addDaysISO(dateStr, deltaDays) {
-    var parsed = parseISODate(dateStr);
+  function addDaysDDMMYY(ddmmyyStr, deltaDays) {
+    var parsed = parseDDMMYY(ddmmyyStr);
     if (!parsed || !Number.isInteger(deltaDays)) {
       return null;
     }
     var shifted = new Date(
-      parsed.getFullYear(),
-      parsed.getMonth(),
-      parsed.getDate() + deltaDays,
+      parsed.year,
+      parsed.month - 1,
+      parsed.day + deltaDays,
       0,
       0,
       0,
       0
     );
-    if (
-      shifted.getFullYear() < SCHEDULE_CONFIG.minYear ||
-      shifted.getFullYear() > SCHEDULE_CONFIG.maxYear
-    ) {
+    if (shifted.getFullYear() < 2000 || shifted.getFullYear() > 2099) {
       return null;
     }
-    return formatDateISO(shifted);
+    return formatDateDDMMYY(shifted);
   }
 
-  function getNextOpenDateISO(fromDateStr) {
-    var parsed = parseISODate(fromDateStr);
+  function getNextOpenDateDDMMYY(fromDDMMYY) {
+    var parsed = parseDDMMYY(fromDDMMYY);
     if (!parsed) {
       return null;
     }
-    if (parsed.getDay() === 0) {
-      return addDaysISO(fromDateStr, 1);
+    if (parsed.dayOfWeek === 0) {
+      return addDaysDDMMYY(parsed.ddmmyy, 1);
     }
-    return formatDateISO(parsed);
+    return parsed.ddmmyy;
   }
 
-  function getSlotStartTimestamp(dateStr, slotCode) {
-    var parsed = parseISODate(dateStr);
+  function getSlotStartTimestamp(ddmmyyStr, slotCode) {
+    var parsed = parseDDMMYY(ddmmyyStr);
     var mins = slotCodeToMinutes(slotCode);
     if (!parsed || mins === null) {
       return null;
@@ -231,9 +253,9 @@
     var hours = Math.floor(mins / 60);
     var minutes = mins % 60;
     return new Date(
-      parsed.getFullYear(),
-      parsed.getMonth(),
-      parsed.getDate(),
+      parsed.year,
+      parsed.month - 1,
+      parsed.day,
       hours,
       minutes,
       0,
@@ -241,37 +263,30 @@
     ).getTime();
   }
 
-  function isDateInPast(dateStr, now) {
+  function isDateInPast(ddmmyyStr, now) {
     var ref = now instanceof Date ? now : new Date();
-    var parsed = parseISODate(dateStr);
+    var parsed = parseDDMMYY(ddmmyyStr);
     if (!parsed) {
       return false;
     }
-    var todayStart = new Date(
-      ref.getFullYear(),
-      ref.getMonth(),
-      ref.getDate(),
-      0,
-      0,
-      0,
-      0
-    );
-    return parsed.getTime() < todayStart.getTime();
+    var todayKey =
+      ref.getFullYear() * 10000 + (ref.getMonth() + 1) * 100 + ref.getDate();
+    return parsed.sortKey < todayKey;
   }
 
-  function isSlotInPast(dateStr, slotCode, now) {
+  function isSlotInPast(ddmmyyStr, slotCode, now) {
     var ref = now instanceof Date ? now : new Date();
-    var slotTs = getSlotStartTimestamp(dateStr, slotCode);
+    var slotTs = getSlotStartTimestamp(ddmmyyStr, slotCode);
     if (slotTs === null) {
       return false;
     }
     return slotTs <= ref.getTime();
   }
 
-  function formatReadableDate(dateStr) {
-    var parsed = parseISODate(dateStr);
+  function formatReadableDate(ddmmyyStr) {
+    var parsed = parseDDMMYY(ddmmyyStr);
     if (!parsed) {
-      return dateStr || '';
+      return ddmmyyStr || '';
     }
     var weekdays = [
       'Sunday',
@@ -282,29 +297,7 @@
       'Friday',
       'Saturday'
     ];
-    var months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec'
-    ];
-    return (
-      weekdays[parsed.getDay()] +
-      ', ' +
-      months[parsed.getMonth()] +
-      ' ' +
-      String(parsed.getDate()) +
-      ', ' +
-      String(parsed.getFullYear())
-    );
+    return weekdays[parsed.dayOfWeek] + ', ' + parsed.ddmmyy;
   }
 
   function normalizeWhitespace(value) {
@@ -354,33 +347,12 @@
     return { valid: true, value: cleaned, error: '' };
   }
 
-  function validateSpecialty(rawSpecialty) {
-    var cleaned = normalizeWhitespace(rawSpecialty);
-    if (!cleaned) {
-      return { valid: false, value: '', error: 'Specialty is required.' };
-    }
-    if (cleaned.length < 2 || cleaned.length > 60) {
-      return {
-        valid: false,
-        value: cleaned,
-        error: 'Specialty must be between 2 and 60 characters.'
-      };
-    }
-    if (!/^[A-Za-z][A-Za-z &\/'-]*$/.test(cleaned)) {
-      return {
-        valid: false,
-        value: cleaned,
-        error: 'Specialty must contain valid letters and standard separators only.'
-      };
-    }
-    return { valid: true, value: cleaned, error: '' };
-  }
-
+  // Normalize phone numbers by trimming spaces and ignoring dashes (plus formatting spaces/parens)
   function normalizePhone(rawPhone) {
     if (typeof rawPhone !== 'string') {
       return '';
     }
-    return rawPhone.replace(/\D/g, '');
+    return rawPhone.trim().replace(/[-\s()]+/g, '');
   }
 
   function validatePhone(rawPhone) {
@@ -423,51 +395,35 @@
         display: trimmed,
         normalized: '',
         error:
-          'Phone number may only contain digits, spaces, hyphens, parentheses, and an optional leading +.'
+          'Phone number may only contain digits, spaces, dashes, parentheses, and an optional leading +.'
       };
     }
 
-    var digits = normalizePhone(trimmed);
-    if (digits.length < 7 || digits.length > 15) {
+    var stripped = normalizePhone(trimmed);
+    var digitsOnly = stripped.replace(/\D/g, '');
+    if (digitsOnly.length < 7 || digitsOnly.length > 15) {
       return {
         valid: false,
         display: trimmed,
-        normalized: digits,
+        normalized: digitsOnly,
         error: 'Phone number must contain between 7 and 15 digits.'
       };
     }
-    if (/^0+$/.test(digits)) {
+    if (/^0+$/.test(digitsOnly)) {
       return {
         valid: false,
         display: trimmed,
-        normalized: digits,
+        normalized: digitsOnly,
         error: 'Phone number cannot be all zeros.'
       };
     }
 
     return {
       valid: true,
-      display: formatPhoneDisplay(trimmed, digits),
-      normalized: digits,
+      display: trimmed.replace(/\s+/g, ' '),
+      normalized: digitsOnly,
       error: ''
     };
-  }
-
-  function formatPhoneDisplay(rawInput, digits) {
-    if (rawInput.charAt(0) === '+') {
-      return rawInput.replace(/\s+/g, ' ').trim();
-    }
-    if (digits.length === 10) {
-      return (
-        '(' +
-        digits.slice(0, 3) +
-        ') ' +
-        digits.slice(3, 6) +
-        '-' +
-        digits.slice(6)
-      );
-    }
-    return rawInput.replace(/\s+/g, ' ').trim();
   }
 
   function findDoctorById(doctors, doctorId) {
@@ -509,12 +465,12 @@
     }
 
     var dateStr = typeof request.date === 'string' ? request.date.trim() : '';
-    var parsedDate = parseISODate(dateStr);
+    var parsedDate = parseDDMMYY(dateStr);
     if (!parsedDate) {
-      errors.date = 'Please choose a valid appointment date (YYYY-MM-DD).';
-    } else if (isDateInPast(dateStr, now)) {
+      errors.date = 'Please enter a valid date in dd-mm-yy format (e.g. 19-12-26).';
+    } else if (isDateInPast(parsedDate.ddmmyy, now)) {
       errors.date = 'Appointments cannot be booked on past dates.';
-    } else if (isSunday(dateStr)) {
+    } else if (parsedDate.dayOfWeek === 0) {
       errors.date =
         'The clinic is closed on Sundays. Please choose Monday through Saturday.';
     }
@@ -528,31 +484,30 @@
         'Selected time slot is invalid. Clinic hours are 9:00 AM to 5:00 PM in 30-minute intervals.';
     } else if (slotInfo.isLunch) {
       errors.slot =
-        '1:00 PM – 2:00 PM is the clinic lunch break and cannot be booked.';
-    } else if (parsedDate && !errors.date && isSlotInPast(dateStr, slotCode, now)) {
+        '1:00 PM – 2:00 PM is the Lunch Break and cannot be booked.';
+    } else if (
+      parsedDate &&
+      !errors.date &&
+      isSlotInPast(parsedDate.ddmmyy, slotCode, now)
+    ) {
       errors.slot =
         'This time slot has already passed. Please select an upcoming slot.';
     }
 
-    if (
-      !errors.doctorId &&
-      !errors.date &&
-      !errors.slot &&
-      !errors.phone
-    ) {
+    if (!errors.doctorId && !errors.date && !errors.slot && !errors.phone) {
       for (var i = 0; i < appointments.length; i += 1) {
         var existing = appointments[i];
         if (excludeId && existing.id === excludeId) {
           continue;
         }
-        if (existing.date !== dateStr || existing.slot !== slotCode) {
+        if (existing.date !== parsedDate.ddmmyy || existing.slot !== slotCode) {
           continue;
         }
         if (existing.doctorId === doctor.id) {
           errors.slot =
             slotInfo.startLabel +
             ' on ' +
-            formatReadableDate(dateStr) +
+            parsedDate.ddmmyy +
             ' is already booked for ' +
             doctor.name +
             '.';
@@ -568,16 +523,16 @@
           }
           if (
             appt.normalizedPhone === phoneCheck.normalized &&
-            appt.date === dateStr &&
+            appt.date === parsedDate.ddmmyy &&
             appt.slot === slotCode
           ) {
             var conflictDoc = findDoctorById(doctors, appt.doctorId);
             var conflictDocName = conflictDoc ? conflictDoc.name : 'another doctor';
             errors.phone =
-              'This patient already has an appointment at ' +
+              'Patient clash: this phone number already has a booking at ' +
               slotInfo.startLabel +
               ' on ' +
-              formatReadableDate(dateStr) +
+              parsedDate.ddmmyy +
               ' with ' +
               conflictDocName +
               '. A patient cannot hold two appointments at the same date and time.';
@@ -605,16 +560,14 @@
         phone: phoneCheck.display,
         normalizedPhone: phoneCheck.normalized,
         doctorId: doctor.id,
-        date: dateStr,
+        date: parsedDate.ddmmyy,
         slot: slotCode
       }
     };
   }
 
-  function createAppointmentId(now) {
-    var ts = (now instanceof Date ? now : new Date()).getTime();
-    var rand = Math.floor(Math.random() * 100000);
-    return 'apt-' + String(ts) + '-' + String(rand);
+  function formatBookingId(seqNum) {
+    return 'APT-' + String(seqNum);
   }
 
   function bookAppointment(request, state, options) {
@@ -626,12 +579,20 @@
         ok: false,
         errors: validation.errors,
         error: validation.firstError,
-        appointments: state.appointments
+        appointments: state.appointments,
+        nextBookingSeq: state.nextBookingSeq || 1001
       };
     }
 
+    var seq =
+      Number.isInteger(state.nextBookingSeq) && state.nextBookingSeq >= 1001
+        ? state.nextBookingSeq
+        : 1001;
+    var bookingId = formatBookingId(seq);
+
     var newAppt = {
-      id: createAppointmentId(now),
+      id: bookingId,
+      bookingId: bookingId,
       patientName: validation.sanitized.patientName,
       phone: validation.sanitized.phone,
       normalizedPhone: validation.sanitized.normalizedPhone,
@@ -646,6 +607,7 @@
       ok: true,
       appointment: newAppt,
       appointments: sortAppointments(updated),
+      nextBookingSeq: seq + 1,
       errors: {},
       error: ''
     };
@@ -752,6 +714,7 @@
 
     var updatedAppt = {
       id: target.id,
+      bookingId: target.bookingId || target.id,
       patientName: target.patientName,
       phone: target.phone,
       normalizedPhone: target.normalizedPhone,
@@ -775,67 +738,43 @@
     };
   }
 
-  function addDoctor(rawDoctor, doctors) {
-    var list = Array.isArray(doctors) ? doctors : [];
-    var nameCheck = validatePersonName(rawDoctor && rawDoctor.name, 'Doctor name');
-    var specialtyCheck = validateSpecialty(rawDoctor && rawDoctor.specialty);
-    var errors = {};
-
-    if (!nameCheck.valid) {
-      errors.name = nameCheck.error;
-    }
-    if (!specialtyCheck.valid) {
-      errors.specialty = specialtyCheck.error;
+  function findPatientAppointments(rawQuery, appointments) {
+    var trimmed = typeof rawQuery === 'string' ? rawQuery.trim() : '';
+    if (!trimmed || !Array.isArray(appointments)) {
+      return { valid: false, error: 'Enter your phone number or Booking ID (e.g. APT-1001).', matches: [] };
     }
 
-    var displayName = nameCheck.value;
-    if (nameCheck.valid && !/^Dr\.?\s/i.test(displayName)) {
-      displayName = 'Dr. ' + displayName;
+    var upper = trimmed.toUpperCase();
+    if (/^APT-\d+$/.test(upper)) {
+      var idMatches = appointments.filter(function (appt) {
+        return (appt.bookingId || appt.id).toUpperCase() === upper;
+      });
+      return { valid: true, error: '', mode: 'bookingId', matches: idMatches };
     }
 
-    if (nameCheck.valid) {
-      var lowerName = displayName.toLowerCase();
-      for (var i = 0; i < list.length; i += 1) {
-        if (list[i].name.toLowerCase() === lowerName) {
-          errors.name = 'A doctor with this name already exists in the roster.';
-          break;
-        }
-      }
-    }
-
-    if (Object.keys(errors).length > 0) {
-      var firstKey = Object.keys(errors)[0];
+    var phoneCheck = validatePhone(trimmed);
+    if (!phoneCheck.valid) {
       return {
-        ok: false,
-        errors: errors,
-        error: errors[firstKey],
-        doctors: list
+        valid: false,
+        error: 'Enter a valid Booking ID (e.g. APT-1001) or a 7–15 digit phone number.',
+        matches: []
       };
     }
 
-    var slug = displayName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-    var newDoc = {
-      id: 'doc-' + slug + '-' + String(Date.now()).slice(-4),
-      name: displayName,
-      specialty: specialtyCheck.value
-    };
-
-    return {
-      ok: true,
-      doctor: newDoc,
-      doctors: list.concat([newDoc]),
-      errors: {},
-      error: ''
-    };
+    var phoneMatches = appointments.filter(function (appt) {
+      return appt.normalizedPhone === phoneCheck.normalized;
+    });
+    return { valid: true, error: '', mode: 'phone', matches: phoneMatches };
   }
 
   function sortAppointments(appointments) {
     return appointments.slice().sort(function (a, b) {
-      if (a.date !== b.date) {
-        return a.date < b.date ? -1 : 1;
+      var pa = parseDDMMYY(a.date);
+      var pb = parseDDMMYY(b.date);
+      var ka = pa ? pa.sortKey : 0;
+      var kb = pb ? pb.sortKey : 0;
+      if (ka !== kb) {
+        return ka - kb;
       }
       if (a.slot !== b.slot) {
         return a.slot < b.slot ? -1 : 1;
@@ -844,23 +783,25 @@
     });
   }
 
-  function getSlotBoard(doctorId, dateStr, appointments, now, options) {
+  function getSlotBoard(doctorId, ddmmyyStr, appointments, now, options) {
     var ref = now instanceof Date ? now : new Date();
     var opts = options || {};
     var excludeId = opts.excludeAppointmentId || null;
-    var parsed = parseISODate(dateStr);
-    var closedSunday = Boolean(parsed && isSunday(dateStr));
-    var pastDate = Boolean(parsed && isDateInPast(dateStr, ref));
+    var parsed = parseDDMMYY(ddmmyyStr);
+    var closedSunday = Boolean(parsed && parsed.dayOfWeek === 0);
+    var pastDate = Boolean(parsed && isDateInPast(parsed.ddmmyy, ref));
     var list = Array.isArray(appointments) ? appointments : [];
 
     var bookedBySlot = {};
-    for (var i = 0; i < list.length; i += 1) {
-      var appt = list[i];
-      if (excludeId && appt.id === excludeId) {
-        continue;
-      }
-      if (appt.doctorId === doctorId && appt.date === dateStr) {
-        bookedBySlot[appt.slot] = appt;
+    if (parsed) {
+      for (var i = 0; i < list.length; i += 1) {
+        var appt = list[i];
+        if (excludeId && appt.id === excludeId) {
+          continue;
+        }
+        if (appt.doctorId === doctorId && appt.date === parsed.ddmmyy) {
+          bookedBySlot[appt.slot] = appt;
+        }
       }
     }
 
@@ -874,12 +815,14 @@
 
       if (slot.isLunch) {
         status = 'lunch';
+      } else if (!parsed) {
+        status = 'invalid';
       } else if (closedSunday) {
         status = 'closed';
       } else if (booking) {
         status = 'booked';
         bookedCount += 1;
-      } else if (pastDate || isSlotInPast(dateStr, slot.code, ref)) {
+      } else if (pastDate || isSlotInPast(parsed.ddmmyy, slot.code, ref)) {
         status = 'past';
         pastCount += 1;
       } else {
@@ -901,7 +844,7 @@
     });
 
     return {
-      date: dateStr,
+      date: parsed ? parsed.ddmmyy : ddmmyyStr,
       validDate: Boolean(parsed),
       isSunday: closedSunday,
       isPastDate: pastDate,
@@ -915,13 +858,13 @@
 
   function getAppointmentStatus(appointment, now) {
     var ref = now instanceof Date ? now : new Date();
-    var todayISO = formatDateISO(ref);
+    var todayDDMMYY = formatDateDDMMYY(ref);
     var slotTs = getSlotStartTimestamp(appointment.date, appointment.slot);
     var isPast = slotTs !== null && slotTs <= ref.getTime();
     if (isPast) {
-      return appointment.date === todayISO ? 'completed-today' : 'past';
+      return appointment.date === todayDDMMYY ? 'completed-today' : 'past';
     }
-    if (appointment.date === todayISO) {
+    if (appointment.date === todayDDMMYY) {
       return 'today-upcoming';
     }
     return 'upcoming';
@@ -929,7 +872,7 @@
 
   function getSummaryMetrics(appointments, now) {
     var ref = now instanceof Date ? now : new Date();
-    var todayISO = formatDateISO(ref);
+    var todayDDMMYY = formatDateDDMMYY(ref);
     var list = Array.isArray(appointments) ? appointments : [];
     var todayTotal = 0;
     var upcomingTotal = 0;
@@ -937,7 +880,7 @@
 
     for (var i = 0; i < list.length; i += 1) {
       var appt = list[i];
-      if (appt.date === todayISO) {
+      if (appt.date === todayDDMMYY) {
         todayTotal += 1;
       }
       var slotTs = getSlotStartTimestamp(appt.date, appt.slot);
@@ -949,7 +892,7 @@
     }
 
     return {
-      todayISO: todayISO,
+      todayDDMMYY: todayDDMMYY,
       todayTotal: todayTotal,
       upcomingTotal: upcomingTotal,
       pastTotal: pastTotal,
@@ -957,84 +900,19 @@
     };
   }
 
-  function buildSeedAppointments(doctors, now) {
+  function getDefaultOpenDate(now) {
     var ref = now instanceof Date ? now : new Date();
-    var todayISO = formatDateISO(ref);
-    var list = Array.isArray(doctors) && doctors.length >= 3 ? doctors : DEFAULT_DOCTORS;
-    var seeded = [];
-
-    var todayAvailable = [];
-    if (!isSunday(todayISO)) {
-      BOOKABLE_SLOTS.forEach(function (slot) {
-        if (!isSlotInPast(todayISO, slot.code, ref)) {
-          todayAvailable.push(slot.code);
-        }
+    var todayDDMMYY = formatDateDDMMYY(ref);
+    if (!isSunday(todayDDMMYY)) {
+      var hasOpenSlotToday = BOOKABLE_SLOTS.some(function (slot) {
+        return !isSlotInPast(todayDDMMYY, slot.code, ref);
       });
+      if (hasOpenSlotToday) {
+        return todayDDMMYY;
+      }
     }
-
-    var nextDayISO = addDaysISO(todayISO, 1);
-    if (nextDayISO && isSunday(nextDayISO)) {
-      nextDayISO = addDaysISO(nextDayISO, 1);
-    }
-
-    if (todayAvailable.length >= 2) {
-      seeded.push({
-        id: 'seed-1',
-        patientName: 'Claire Bennett',
-        phone: '(415) 555-0142',
-        normalizedPhone: '4155550142',
-        doctorId: list[0].id,
-        date: todayISO,
-        slot: todayAvailable[0],
-        createdAt: ref.toISOString()
-      });
-      seeded.push({
-        id: 'seed-2',
-        patientName: 'Marcus Reid',
-        phone: '(415) 555-0198',
-        normalizedPhone: '4155550198',
-        doctorId: list[1].id,
-        date: todayISO,
-        slot: todayAvailable[1],
-        createdAt: ref.toISOString()
-      });
-    } else if (todayAvailable.length === 1) {
-      seeded.push({
-        id: 'seed-1',
-        patientName: 'Claire Bennett',
-        phone: '(415) 555-0142',
-        normalizedPhone: '4155550142',
-        doctorId: list[0].id,
-        date: todayISO,
-        slot: todayAvailable[0],
-        createdAt: ref.toISOString()
-      });
-    }
-
-    if (nextDayISO) {
-      seeded.push({
-        id: 'seed-3',
-        patientName: 'Nadia Al-Mansoor',
-        phone: '(415) 555-0174',
-        normalizedPhone: '4155550174',
-        doctorId: list[0].id,
-        date: nextDayISO,
-        slot: '10:00',
-        createdAt: ref.toISOString()
-      });
-      seeded.push({
-        id: 'seed-4',
-        patientName: 'David Park',
-        phone: '(415) 555-0163',
-        normalizedPhone: '4155550163',
-        doctorId: list[2].id,
-        date: nextDayISO,
-        slot: '14:30',
-        createdAt: ref.toISOString()
-      });
-    }
-
-    return sortAppointments(seeded);
+    var tomorrow = addDaysDDMMYY(todayDDMMYY, 1);
+    return getNextOpenDateDDMMYY(tomorrow);
   }
 
   function safeStorageGet(storage, key) {
@@ -1060,32 +938,6 @@
     }
   }
 
-  function sanitizeStoredDoctors(raw) {
-    if (!Array.isArray(raw) || raw.length < 3) {
-      return DEFAULT_DOCTORS.slice();
-    }
-    var valid = [];
-    for (var i = 0; i < raw.length; i += 1) {
-      var item = raw[i];
-      if (
-        item &&
-        typeof item.id === 'string' &&
-        typeof item.name === 'string' &&
-        typeof item.specialty === 'string' &&
-        item.id.trim() &&
-        item.name.trim() &&
-        item.specialty.trim()
-      ) {
-        valid.push({
-          id: item.id.trim(),
-          name: item.name.trim(),
-          specialty: item.specialty.trim()
-        });
-      }
-    }
-    return valid.length >= 3 ? valid : DEFAULT_DOCTORS.slice();
-  }
-
   function sanitizeStoredAppointments(raw, doctors) {
     if (!Array.isArray(raw)) {
       return [];
@@ -1097,9 +949,9 @@
         continue;
       }
       var hasDoc = Boolean(findDoctorById(doctors, item.doctorId));
-      var parsedDate = parseISODate(item.date);
+      var parsedDate = parseDDMMYY(item.date);
       var slotInfo = SLOT_MAP[item.slot];
-      var digits = normalizePhone(item.normalizedPhone || item.phone || '');
+      var digits = normalizePhone(item.normalizedPhone || item.phone || '').replace(/\D/g, '');
       if (
         typeof item.id === 'string' &&
         typeof item.patientName === 'string' &&
@@ -1112,11 +964,12 @@
       ) {
         valid.push({
           id: item.id,
+          bookingId: item.bookingId || item.id,
           patientName: normalizeWhitespace(item.patientName),
           phone: item.phone || digits,
           normalizedPhone: digits,
           doctorId: item.doctorId,
-          date: item.date,
+          date: parsedDate.ddmmyy,
           slot: item.slot,
           createdAt: item.createdAt || new Date().toISOString(),
           rescheduledAt: item.rescheduledAt || undefined
@@ -1126,21 +979,10 @@
     return sortAppointments(valid);
   }
 
-  function loadPersistedState(storage, now) {
-    var ref = now instanceof Date ? now : new Date();
+  function loadPersistedState(storage) {
     var doctors = DEFAULT_DOCTORS.slice();
-    var rawDoctors = safeStorageGet(storage, STORAGE_KEYS.doctors);
-    if (rawDoctors) {
-      try {
-        doctors = sanitizeStoredDoctors(JSON.parse(rawDoctors));
-      } catch (_err) {
-        doctors = DEFAULT_DOCTORS.slice();
-      }
-    }
-
     var appointments = [];
     var rawAppointments = safeStorageGet(storage, STORAGE_KEYS.appointments);
-    var alreadySeeded = safeStorageGet(storage, STORAGE_KEYS.seeded);
 
     if (rawAppointments !== null) {
       try {
@@ -1151,16 +993,22 @@
       } catch (_err) {
         appointments = [];
       }
-    } else if (!alreadySeeded) {
-      appointments = buildSeedAppointments(doctors, ref);
-      safeStorageSet(storage, STORAGE_KEYS.doctors, JSON.stringify(doctors));
-      safeStorageSet(
-        storage,
-        STORAGE_KEYS.appointments,
-        JSON.stringify(appointments)
-      );
-      safeStorageSet(storage, STORAGE_KEYS.seeded, '1');
     }
+
+    var rawSeq = safeStorageGet(storage, STORAGE_KEYS.nextBookingSeq);
+    var parsedSeq = rawSeq ? Number(rawSeq) : 1001;
+    var nextBookingSeq =
+      Number.isInteger(parsedSeq) && parsedSeq >= 1001 ? parsedSeq : 1001;
+
+    appointments.forEach(function (appt) {
+      var m = /^APT-(\d+)$/i.exec(appt.bookingId || appt.id || '');
+      if (m) {
+        var num = Number(m[1]);
+        if (Number.isInteger(num) && num >= nextBookingSeq) {
+          nextBookingSeq = num + 1;
+        }
+      }
+    });
 
     var savedTheme = safeStorageGet(storage, STORAGE_KEYS.theme);
     var theme = savedTheme === 'dark' ? 'dark' : 'light';
@@ -1168,41 +1016,26 @@
     return {
       doctors: doctors,
       appointments: appointments,
+      nextBookingSeq: nextBookingSeq,
       theme: theme
     };
   }
 
   function savePersistedState(storage, state) {
-    var okDocs = safeStorageSet(
-      storage,
-      STORAGE_KEYS.doctors,
-      JSON.stringify(state.doctors)
-    );
     var okAppts = safeStorageSet(
       storage,
       STORAGE_KEYS.appointments,
-      JSON.stringify(state.appointments)
+      JSON.stringify(state.appointments || [])
     );
-    safeStorageSet(storage, STORAGE_KEYS.seeded, '1');
+    safeStorageSet(
+      storage,
+      STORAGE_KEYS.nextBookingSeq,
+      String(state.nextBookingSeq || 1001)
+    );
     if (state.theme) {
       safeStorageSet(storage, STORAGE_KEYS.theme, state.theme);
     }
-    return okDocs && okAppts;
-  }
-
-  function getDefaultOpenDate(now) {
-    var ref = now instanceof Date ? now : new Date();
-    var todayISO = formatDateISO(ref);
-    if (!isSunday(todayISO)) {
-      var hasOpenSlotToday = BOOKABLE_SLOTS.some(function (slot) {
-        return !isSlotInPast(todayISO, slot.code, ref);
-      });
-      if (hasOpenSlotToday) {
-        return todayISO;
-      }
-    }
-    var tomorrow = addDaysISO(todayISO, 1);
-    return getNextOpenDateISO(tomorrow);
+    return okAppts;
   }
 
   var api = {
@@ -1215,18 +1048,19 @@
     formatMinutes12Hour: formatMinutes12Hour,
     formatSlotLabel: formatSlotLabel,
     formatSlotStart: formatSlotStart,
-    formatDateISO: formatDateISO,
+    formatDateDDMMYY: formatDateDDMMYY,
+    parseDDMMYY: parseDDMMYY,
+    isoToDDMMYY: isoToDDMMYY,
+    ddmmyyToISO: ddmmyyToISO,
     formatReadableDate: formatReadableDate,
-    parseISODate: parseISODate,
     isSunday: isSunday,
-    addDaysISO: addDaysISO,
-    getNextOpenDateISO: getNextOpenDateISO,
+    addDaysDDMMYY: addDaysDDMMYY,
+    getNextOpenDateDDMMYY: getNextOpenDateDDMMYY,
     getDefaultOpenDate: getDefaultOpenDate,
     getSlotStartTimestamp: getSlotStartTimestamp,
     isDateInPast: isDateInPast,
     isSlotInPast: isSlotInPast,
     validatePersonName: validatePersonName,
-    validateSpecialty: validateSpecialty,
     normalizePhone: normalizePhone,
     validatePhone: validatePhone,
     findDoctorById: findDoctorById,
@@ -1234,12 +1068,11 @@
     bookAppointment: bookAppointment,
     cancelAppointment: cancelAppointment,
     rescheduleAppointment: rescheduleAppointment,
-    addDoctor: addDoctor,
+    findPatientAppointments: findPatientAppointments,
     sortAppointments: sortAppointments,
     getSlotBoard: getSlotBoard,
     getAppointmentStatus: getAppointmentStatus,
     getSummaryMetrics: getSummaryMetrics,
-    buildSeedAppointments: buildSeedAppointments,
     loadPersistedState: loadPersistedState,
     savePersistedState: savePersistedState
   };

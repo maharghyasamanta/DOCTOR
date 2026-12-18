@@ -6,30 +6,109 @@
     return;
   }
 
-  var persisted = S.loadPersistedState(window.localStorage, new Date());
+  var persisted = S.loadPersistedState(window.localStorage);
+  var defaultDoctorId = persisted.doctors[0] ? persisted.doctors[0].id : '';
+  var defaultOpenDate = S.getDefaultOpenDate(new Date());
+
+  function getInitialViewFromQuery() {
+    try {
+      var params = new URLSearchParams(window.location.search);
+      var v = (params.get('view') || '').toLowerCase();
+      if (v === 'patient' || v === 'hospital') {
+        return v;
+      }
+    } catch (_err) {
+      // Ignore query errors on restricted file:// environments
+    }
+    return 'landing';
+  }
 
   var state = {
+    activeView: getInitialViewFromQuery(),
     doctors: persisted.doctors,
     appointments: persisted.appointments,
+    nextBookingSeq: persisted.nextBookingSeq,
     theme: persisted.theme,
-    selectedDoctorId: persisted.doctors[0] ? persisted.doctors[0].id : '',
-    selectedDate: S.getDefaultOpenDate(new Date()),
-    selectedSlot: '',
-    filterSearch: '',
-    filterDoctorId: 'all',
-    filterScope: 'all',
+
+    patient: {
+      doctorId: defaultDoctorId,
+      dateText: defaultOpenDate,
+      selectedSlot: '',
+      lookupQuery: '',
+      hasSearched: false
+    },
+
+    hospital: {
+      doctorId: defaultDoctorId,
+      dateText: defaultOpenDate,
+      selectedSlot: '',
+      search: '',
+      filterDoctorId: 'all',
+      filterScope: 'all'
+    },
+
     pendingCancelId: null,
     activeRescheduleId: null
   };
 
   var dom = {
     html: document.documentElement,
+    brandHomeBtn: document.getElementById('brand-home-btn'),
+    navButtons: document.querySelectorAll('[data-nav-view]'),
     themeToggleBtn: document.getElementById('theme-toggle-btn'),
-    clockDisplay: document.getElementById('current-clock-display'),
     statusBanner: document.getElementById('status-banner'),
     statusBannerText: document.getElementById('status-banner-text'),
     statusBannerClose: document.getElementById('status-banner-close'),
 
+    views: {
+      landing: document.getElementById('view-landing'),
+      patient: document.getElementById('view-patient'),
+      hospital: document.getElementById('view-hospital')
+    },
+
+    // Landing
+    landingClock: document.getElementById('landing-clock-display'),
+    enterPatientBtn: document.getElementById('enter-patient-view-btn'),
+    enterHospitalBtn: document.getElementById('enter-hospital-view-btn'),
+    landingDoctorList: document.getElementById('landing-doctor-list'),
+
+    // Patient View
+    patientClock: document.getElementById('patient-clock-display'),
+    patientBoardDoctor: document.getElementById('patient-board-doctor'),
+    patientBoardDateText: document.getElementById('patient-board-date-text'),
+    patientBoardDatePicker: document.getElementById('patient-board-date-picker'),
+    patientPrevDayBtn: document.getElementById('patient-prev-day-btn'),
+    patientNextDayBtn: document.getElementById('patient-next-day-btn'),
+    patientTodayBtn: document.getElementById('patient-today-btn'),
+    patientDateReadable: document.getElementById('patient-board-date-readable'),
+    patientAvailabilityMeta: document.getElementById('patient-board-availability-meta'),
+    patientSlotBoard: document.getElementById('patient-slot-board'),
+
+    patientBookingForm: document.getElementById('patient-booking-form'),
+    patientBookingAlert: document.getElementById('patient-booking-alert'),
+    patientBookName: document.getElementById('patient-book-name'),
+    patientBookPhone: document.getElementById('patient-book-phone'),
+    patientBookDoctor: document.getElementById('patient-book-doctor'),
+    patientBookDateText: document.getElementById('patient-book-date-text'),
+    patientBookDatePicker: document.getElementById('patient-book-date-picker'),
+    patientBookSlot: document.getElementById('patient-book-slot'),
+    patientBookResetBtn: document.getElementById('patient-book-reset-btn'),
+    patientFieldErrors: {
+      patientName: document.getElementById('patient-book-name-error'),
+      phone: document.getElementById('patient-book-phone-error'),
+      doctorId: document.getElementById('patient-book-doctor-error'),
+      date: document.getElementById('patient-book-date-error'),
+      slot: document.getElementById('patient-book-slot-error')
+    },
+
+    patientLookupForm: document.getElementById('patient-lookup-form'),
+    patientLookupInput: document.getElementById('patient-lookup-input'),
+    patientLookupClearBtn: document.getElementById('patient-lookup-clear-btn'),
+    patientLookupError: document.getElementById('patient-lookup-error'),
+    patientLookupResults: document.getElementById('patient-lookup-results'),
+
+    // Hospital View
+    hospitalClock: document.getElementById('hospital-clock-display'),
     kpiTodayCount: document.getElementById('kpi-today-count'),
     kpiTodayDate: document.getElementById('kpi-today-date'),
     kpiUpcomingCount: document.getElementById('kpi-upcoming-count'),
@@ -37,46 +116,48 @@
     kpiOpenSlotsNote: document.getElementById('kpi-open-slots-note'),
     kpiDoctorCount: document.getElementById('kpi-doctor-count'),
 
-    doctorRosterList: document.getElementById('doctor-roster-list'),
-    openAddDoctorBtn: document.getElementById('open-add-doctor-btn'),
-    prevDayBtn: document.getElementById('prev-day-btn'),
-    nextDayBtn: document.getElementById('next-day-btn'),
-    todayBtn: document.getElementById('today-btn'),
-    boardDateInput: document.getElementById('board-date-input'),
-    boardDateReadable: document.getElementById('board-date-readable'),
-    boardAvailabilityMeta: document.getElementById('board-availability-meta'),
-    slotBoardContainer: document.getElementById('slot-board-container'),
+    hospitalBoardDoctor: document.getElementById('hospital-board-doctor'),
+    hospitalBoardDateText: document.getElementById('hospital-board-date-text'),
+    hospitalBoardDatePicker: document.getElementById('hospital-board-date-picker'),
+    hospitalPrevDayBtn: document.getElementById('hospital-prev-day-btn'),
+    hospitalNextDayBtn: document.getElementById('hospital-next-day-btn'),
+    hospitalTodayBtn: document.getElementById('hospital-today-btn'),
+    hospitalDateReadable: document.getElementById('hospital-board-date-readable'),
+    hospitalAvailabilityMeta: document.getElementById('hospital-board-availability-meta'),
+    hospitalSlotBoard: document.getElementById('hospital-slot-board'),
 
-    bookingForm: document.getElementById('booking-form'),
-    bookingFormAlert: document.getElementById('booking-form-alert'),
-    patientNameInput: document.getElementById('patient-name'),
-    patientPhoneInput: document.getElementById('patient-phone'),
-    bookingDoctorSelect: document.getElementById('booking-doctor'),
-    bookingDateInput: document.getElementById('booking-date'),
-    bookingSlotSelect: document.getElementById('booking-slot'),
-    bookResetBtn: document.getElementById('book-reset-btn'),
-
-    fieldErrors: {
-      patientName: document.getElementById('patient-name-error'),
-      phone: document.getElementById('patient-phone-error'),
-      doctorId: document.getElementById('booking-doctor-error'),
-      date: document.getElementById('booking-date-error'),
-      slot: document.getElementById('booking-slot-error')
+    hospitalBookingForm: document.getElementById('hospital-booking-form'),
+    hospitalBookingAlert: document.getElementById('hospital-booking-alert'),
+    hospitalBookName: document.getElementById('hospital-book-name'),
+    hospitalBookPhone: document.getElementById('hospital-book-phone'),
+    hospitalBookDoctor: document.getElementById('hospital-book-doctor'),
+    hospitalBookDateText: document.getElementById('hospital-book-date-text'),
+    hospitalBookDatePicker: document.getElementById('hospital-book-date-picker'),
+    hospitalBookSlot: document.getElementById('hospital-book-slot'),
+    hospitalBookResetBtn: document.getElementById('hospital-book-reset-btn'),
+    hospitalFieldErrors: {
+      patientName: document.getElementById('hospital-book-name-error'),
+      phone: document.getElementById('hospital-book-phone-error'),
+      doctorId: document.getElementById('hospital-book-doctor-error'),
+      date: document.getElementById('hospital-book-date-error'),
+      slot: document.getElementById('hospital-book-slot-error')
     },
 
-    appointmentsCountSummary: document.getElementById('appointments-count-summary'),
-    loadSampleBtn: document.getElementById('load-sample-btn'),
-    clearAllBtn: document.getElementById('clear-all-btn'),
-    appointmentSearch: document.getElementById('appointment-search'),
-    filterDoctorSelect: document.getElementById('filter-doctor-select'),
-    scopeButtons: document.querySelectorAll('.seg-btn'),
-    appointmentsTableWrap: document.getElementById('appointments-table-wrap'),
-    appointmentsTbody: document.getElementById('appointments-tbody'),
-    appointmentsEmpty: document.getElementById('appointments-empty'),
-    emptyStateTitle: document.getElementById('empty-state-title'),
-    emptyStateDesc: document.getElementById('empty-state-desc'),
-    emptyResetFiltersBtn: document.getElementById('empty-reset-filters-btn'),
-    emptyFocusBookingBtn: document.getElementById('empty-focus-booking-btn'),
+    hospitalAppointmentsSummary: document.getElementById('hospital-appointments-count-summary'),
+    hospitalClearAllBtn: document.getElementById('hospital-clear-all-btn'),
+    hospitalSearchInput: document.getElementById('hospital-search-input'),
+    hospitalFilterDoctor: document.getElementById('hospital-filter-doctor'),
+    hospitalScopeButtons: document.querySelectorAll('#view-hospital .seg-btn'),
+    hospitalTableWrap: document.getElementById('hospital-table-wrap'),
+    hospitalAppointmentsTbody: document.getElementById('hospital-appointments-tbody'),
+    hospitalEmpty: document.getElementById('hospital-appointments-empty'),
+    hospitalEmptyTitle: document.getElementById('hospital-empty-title'),
+    hospitalEmptyDesc: document.getElementById('hospital-empty-desc'),
+    hospitalEmptyResetBtn: document.getElementById('hospital-empty-reset-filters-btn'),
+
+    // Dialogs
+    notSelectableDialog: document.getElementById('not-selectable-dialog'),
+    notSelectableOkBtn: document.getElementById('not-selectable-ok-btn'),
 
     rescheduleDialog: document.getElementById('reschedule-dialog'),
     rescheduleForm: document.getElementById('reschedule-form'),
@@ -84,18 +165,13 @@
     rescheduleAlert: document.getElementById('reschedule-alert'),
     rescheduleIdInput: document.getElementById('reschedule-id'),
     rescheduleDoctorSelect: document.getElementById('reschedule-doctor'),
-    rescheduleDateInput: document.getElementById('reschedule-date'),
+    rescheduleDateText: document.getElementById('reschedule-date-text'),
+    rescheduleDatePicker: document.getElementById('reschedule-date-picker'),
     rescheduleSlotSelect: document.getElementById('reschedule-slot'),
 
     cancelDialog: document.getElementById('cancel-dialog'),
     cancelSummaryBox: document.getElementById('cancel-summary-box'),
     confirmCancelBtn: document.getElementById('confirm-cancel-btn'),
-
-    addDoctorDialog: document.getElementById('add-doctor-dialog'),
-    addDoctorForm: document.getElementById('add-doctor-form'),
-    addDoctorAlert: document.getElementById('add-doctor-alert'),
-    newDoctorNameInput: document.getElementById('new-doctor-name'),
-    newDoctorSpecialtyInput: document.getElementById('new-doctor-specialty'),
 
     clearAllDialog: document.getElementById('clear-all-dialog'),
     confirmClearAllBtn: document.getElementById('confirm-clear-all-btn')
@@ -105,8 +181,8 @@
 
   function persist() {
     S.savePersistedState(window.localStorage, {
-      doctors: state.doctors,
       appointments: state.appointments,
+      nextBookingSeq: state.nextBookingSeq,
       theme: state.theme
     });
   }
@@ -137,66 +213,73 @@
     dom.statusBanner.hidden = false;
     bannerTimer = window.setTimeout(function () {
       dom.statusBanner.hidden = true;
-    }, 6500);
+    }, 8000);
   }
 
-  function updateClockDisplay() {
+  function openDialog(dlg) {
+    if (!dlg) {
+      return;
+    }
+    if (typeof dlg.showModal === 'function') {
+      if (!dlg.open) {
+        dlg.showModal();
+      }
+    } else {
+      dlg.setAttribute('open', 'open');
+    }
+  }
+
+  function closeDialogById(dialogId) {
+    var dlg = document.getElementById(dialogId);
+    if (!dlg) {
+      return;
+    }
+    if (typeof dlg.close === 'function' && dlg.open) {
+      dlg.close();
+    } else {
+      dlg.removeAttribute('open');
+    }
+  }
+
+  function showNotSelectablePopup() {
+    openDialog(dom.notSelectableDialog);
+    dom.notSelectableOkBtn.focus();
+  }
+
+  function setActiveView(viewName) {
+    var target =
+      viewName === 'patient' || viewName === 'hospital' ? viewName : 'landing';
+    state.activeView = target;
+
+    Object.keys(dom.views).forEach(function (key) {
+      dom.views[key].hidden = key !== target;
+    });
+
+    Array.prototype.forEach.call(dom.navButtons, function (btn) {
+      if (btn.classList.contains('nav-link')) {
+        var isActive = btn.getAttribute('data-nav-view') === target;
+        btn.classList.toggle('is-active', isActive);
+        if (isActive) {
+          btn.setAttribute('aria-current', 'page');
+        } else {
+          btn.removeAttribute('aria-current');
+        }
+      }
+    });
+
+    renderAll();
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function updateClockDisplays() {
     var now = new Date();
-    var todayISO = S.formatDateISO(now);
+    var todayDDMMYY = S.formatDateDDMMYY(now);
     var mins = now.getHours() * 60 + now.getMinutes();
-    dom.clockDisplay.textContent =
-      S.formatReadableDate(todayISO) + ' · ' + S.formatMinutes12Hour(mins);
-  }
-
-  function clearBookingErrors() {
-    dom.bookingFormAlert.hidden = true;
-    dom.bookingFormAlert.textContent = '';
-
-    var inputs = {
-      patientName: dom.patientNameInput,
-      phone: dom.patientPhoneInput,
-      doctorId: dom.bookingDoctorSelect,
-      date: dom.bookingDateInput,
-      slot: dom.bookingSlotSelect
-    };
-
-    Object.keys(dom.fieldErrors).forEach(function (key) {
-      dom.fieldErrors[key].textContent = '';
-      if (inputs[key]) {
-        inputs[key].removeAttribute('aria-invalid');
-      }
-    });
-  }
-
-  function renderBookingErrors(errors, fallbackError) {
-    clearBookingErrors();
-    var inputs = {
-      patientName: dom.patientNameInput,
-      phone: dom.patientPhoneInput,
-      doctorId: dom.bookingDoctorSelect,
-      date: dom.bookingDateInput,
-      slot: dom.bookingSlotSelect
-    };
-
-    var keys = Object.keys(errors || {});
-    keys.forEach(function (key) {
-      if (dom.fieldErrors[key]) {
-        dom.fieldErrors[key].textContent = errors[key];
-      }
-      if (inputs[key]) {
-        inputs[key].setAttribute('aria-invalid', 'true');
-      }
-    });
-
-    var alertMsg = fallbackError || (keys.length ? errors[keys[0]] : '');
-    if (alertMsg) {
-      dom.bookingFormAlert.textContent = alertMsg;
-      dom.bookingFormAlert.hidden = false;
-    }
-
-    if (keys.length && inputs[keys[0]]) {
-      inputs[keys[0]].focus();
-    }
+    var label =
+      S.formatReadableDate(todayDDMMYY) + ' · ' + S.formatMinutes12Hour(mins);
+    dom.landingClock.textContent = label;
+    dom.patientClock.textContent = label;
+    dom.hospitalClock.textContent = label;
   }
 
   function populateDoctorSelect(selectEl, selectedId, includeAllOption) {
@@ -220,68 +303,137 @@
     }
   }
 
-  function renderDoctorRoster() {
-    dom.doctorRosterList.textContent = '';
-    var now = new Date();
-    var todayISO = S.formatDateISO(now);
-
+  function renderLandingDoctors() {
+    dom.landingDoctorList.textContent = '';
     state.doctors.forEach(function (doc) {
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'doctor-btn';
-      var isActive = doc.id === state.selectedDoctorId;
-      if (isActive) {
-        btn.classList.add('is-active');
-      }
-      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-      btn.dataset.doctorId = doc.id;
-
-      var todayCount = 0;
-      for (var i = 0; i < state.appointments.length; i += 1) {
-        if (
-          state.appointments[i].doctorId === doc.id &&
-          state.appointments[i].date === todayISO
-        ) {
-          todayCount += 1;
-        }
-      }
+      var card = document.createElement('div');
+      card.className = 'landing-doctor-item';
 
       var nameEl = document.createElement('span');
-      nameEl.className = 'doctor-btn-name';
+      nameEl.className = 'landing-doctor-name';
       nameEl.textContent = doc.name;
 
       var specEl = document.createElement('span');
-      specEl.className = 'doctor-btn-specialty tabular';
-      specEl.textContent =
-        doc.specialty + ' · ' + String(todayCount) + ' today';
+      specEl.className = 'landing-doctor-spec';
+      specEl.textContent = doc.specialty;
 
-      btn.appendChild(nameEl);
-      btn.appendChild(specEl);
-
-      btn.addEventListener('click', function () {
-        state.selectedDoctorId = doc.id;
-        state.selectedSlot = '';
-        clearBookingErrors();
-        renderAll();
-      });
-
-      dom.doctorRosterList.appendChild(btn);
+      card.appendChild(nameEl);
+      card.appendChild(specEl);
+      dom.landingDoctorList.appendChild(card);
     });
   }
 
-  function populateSlotSelect(selectEl, doctorId, dateStr, selectedSlotCode, excludeAppointmentId) {
+  function getViewElements(viewKey) {
+    if (viewKey === 'patient') {
+      return {
+        viewState: state.patient,
+        boardDoctor: dom.patientBoardDoctor,
+        boardDateText: dom.patientBoardDateText,
+        boardDatePicker: dom.patientBoardDatePicker,
+        dateReadable: dom.patientDateReadable,
+        availabilityMeta: dom.patientAvailabilityMeta,
+        slotBoard: dom.patientSlotBoard,
+        bookForm: dom.patientBookingForm,
+        bookAlert: dom.patientBookingAlert,
+        bookName: dom.patientBookName,
+        bookPhone: dom.patientBookPhone,
+        bookDoctor: dom.patientBookDoctor,
+        bookDateText: dom.patientBookDateText,
+        bookDatePicker: dom.patientBookDatePicker,
+        bookSlot: dom.patientBookSlot,
+        fieldErrors: dom.patientFieldErrors
+      };
+    }
+    return {
+      viewState: state.hospital,
+      boardDoctor: dom.hospitalBoardDoctor,
+      boardDateText: dom.hospitalBoardDateText,
+      boardDatePicker: dom.hospitalBoardDatePicker,
+      dateReadable: dom.hospitalDateReadable,
+      availabilityMeta: dom.hospitalAvailabilityMeta,
+      slotBoard: dom.hospitalSlotBoard,
+      bookForm: dom.hospitalBookingForm,
+      bookAlert: dom.hospitalBookingAlert,
+      bookName: dom.hospitalBookName,
+      bookPhone: dom.hospitalBookPhone,
+      bookDoctor: dom.hospitalBookDoctor,
+      bookDateText: dom.hospitalBookDateText,
+      bookDatePicker: dom.hospitalBookDatePicker,
+      bookSlot: dom.hospitalBookSlot,
+      fieldErrors: dom.hospitalFieldErrors
+    };
+  }
+
+  function clearFormErrors(viewKey) {
+    var els = getViewElements(viewKey);
+    els.bookAlert.hidden = true;
+    els.bookAlert.textContent = '';
+
+    var inputs = {
+      patientName: els.bookName,
+      phone: els.bookPhone,
+      doctorId: els.bookDoctor,
+      date: els.bookDateText,
+      slot: els.bookSlot
+    };
+
+    Object.keys(els.fieldErrors).forEach(function (key) {
+      els.fieldErrors[key].textContent = '';
+      if (inputs[key]) {
+        inputs[key].removeAttribute('aria-invalid');
+      }
+    });
+  }
+
+  function renderFormErrors(viewKey, errors, fallbackError) {
+    clearFormErrors(viewKey);
+    var els = getViewElements(viewKey);
+    var inputs = {
+      patientName: els.bookName,
+      phone: els.bookPhone,
+      doctorId: els.bookDoctor,
+      date: els.bookDateText,
+      slot: els.bookSlot
+    };
+
+    var keys = Object.keys(errors || {});
+    keys.forEach(function (key) {
+      if (els.fieldErrors[key]) {
+        els.fieldErrors[key].textContent = errors[key];
+      }
+      if (inputs[key]) {
+        inputs[key].setAttribute('aria-invalid', 'true');
+      }
+    });
+
+    var alertMsg = fallbackError || (keys.length ? errors[keys[0]] : '');
+    if (alertMsg) {
+      els.bookAlert.textContent = alertMsg;
+      els.bookAlert.hidden = false;
+    }
+
+    if (keys.length && inputs[keys[0]]) {
+      inputs[keys[0]].focus();
+    }
+  }
+
+  function populateSlotSelect(selectEl, doctorId, dateDDMMYY, selectedSlotCode, excludeId) {
     var now = new Date();
-    var board = S.getSlotBoard(doctorId, dateStr, state.appointments, now, {
-      excludeAppointmentId: excludeAppointmentId || null
+    var board = S.getSlotBoard(doctorId, dateDDMMYY, state.appointments, now, {
+      excludeAppointmentId: excludeId || null
     });
 
     selectEl.textContent = '';
 
     var placeholder = document.createElement('option');
     placeholder.value = '';
-    placeholder.textContent = board.isSunday
-      ? 'Clinic closed on Sundays'
-      : 'Select a 30-min slot';
+    if (!board.validDate) {
+      placeholder.textContent = 'Enter a valid dd-mm-yy date';
+    } else if (board.isSunday) {
+      placeholder.textContent = 'Sunday Closed — Unavailable';
+    } else {
+      placeholder.textContent = 'Select a 30-min slot';
+    }
     selectEl.appendChild(placeholder);
 
     board.slots.forEach(function (slot) {
@@ -289,11 +441,17 @@
       opt.value = slot.code;
 
       if (slot.isLunch) {
-        opt.textContent = slot.rangeLabel + ' (Lunch Break — Unavailable)';
+        opt.textContent = '1:00 PM – 2:00 PM (Lunch Break — Unavailable)';
         opt.disabled = true;
+        // Only insert one Lunch Break separator option (on 13:00)
+        if (slot.code === '13:30') {
+          return;
+        }
       } else if (slot.status === 'closed') {
-        opt.textContent = slot.rangeLabel + ' (Closed — Sunday)';
+        opt.textContent = slot.rangeLabel + ' (Sunday Closed)';
         opt.disabled = true;
+      } else if (slot.status === 'invalid') {
+        opt.textContent = slot.rangeLabel;
       } else if (slot.status === 'booked') {
         opt.textContent = slot.rangeLabel + ' (Booked)';
       } else if (slot.status === 'past') {
@@ -305,62 +463,112 @@
     });
 
     if (selectedSlotCode) {
-      var match = board.slots.some(function (s) {
+      var exists = board.slots.some(function (s) {
         return s.code === selectedSlotCode && !s.isLunch;
       });
-      selectEl.value = match ? selectedSlotCode : '';
+      selectEl.value = exists ? selectedSlotCode : '';
     } else {
       selectEl.value = '';
     }
   }
 
-  function renderSlotBoard() {
-    var now = new Date();
-    var board = S.getSlotBoard(
-      state.selectedDoctorId,
-      state.selectedDate,
-      state.appointments,
-      now
-    );
-    var activeDoctor = S.findDoctorById(state.doctors, state.selectedDoctorId);
+  function formatCompactTileTime(slot) {
+    var startPeriod = slot.startLabel.slice(-2);
+    var endPeriod = slot.endLabel.slice(-2);
+    if (startPeriod === endPeriod) {
+      return slot.startLabel.slice(0, -3) + ' – ' + slot.endLabel;
+    }
+    return slot.startLabel + ' – ' + slot.endLabel;
+  }
 
-    dom.boardDateInput.value = state.selectedDate;
-    dom.bookingDateInput.value = state.selectedDate;
-    dom.boardDateReadable.textContent = S.formatReadableDate(state.selectedDate);
+  function renderSlotBoardForView(viewKey) {
+    var els = getViewElements(viewKey);
+    var vState = els.viewState;
+    var now = new Date();
+    var board = S.getSlotBoard(vState.doctorId, vState.dateText, state.appointments, now);
+    var activeDoctor = S.findDoctorById(state.doctors, vState.doctorId);
+
+    // Sync doctor dropdowns and dual date inputs cleanly
+    populateDoctorSelect(els.boardDoctor, vState.doctorId, false);
+    populateDoctorSelect(els.bookDoctor, vState.doctorId, false);
+
+    if (document.activeElement !== els.boardDateText) {
+      els.boardDateText.value = vState.dateText;
+    }
+    if (document.activeElement !== els.bookDateText) {
+      els.bookDateText.value = vState.dateText;
+    }
+    var isoDate = S.ddmmyyToISO(vState.dateText);
+    els.boardDatePicker.value = isoDate;
+    els.bookDatePicker.value = isoDate;
 
     if (!board.validDate) {
-      dom.boardAvailabilityMeta.textContent = 'Choose a valid date';
-      dom.kpiOpenSlots.textContent = '0 / 14';
-      dom.kpiOpenSlotsNote.textContent = 'Invalid date selected';
+      els.dateReadable.textContent = 'Invalid date (' + (vState.dateText || 'empty') + ')';
+      els.availabilityMeta.textContent = 'Enter a valid dd-mm-yy date (e.g. 19-12-26)';
+      if (viewKey === 'hospital') {
+        dom.kpiOpenSlots.textContent = '0 / 14';
+        dom.kpiOpenSlotsNote.textContent = 'Invalid date selected';
+      }
     } else if (board.isSunday) {
-      dom.boardAvailabilityMeta.textContent = 'Clinic closed on Sundays';
-      dom.kpiOpenSlots.textContent = 'Closed';
-      dom.kpiOpenSlotsNote.textContent = 'Sunday · Clinic closed';
+      els.dateReadable.textContent = S.formatReadableDate(board.date);
+      els.availabilityMeta.textContent = 'Sunday Closed';
+      if (viewKey === 'hospital') {
+        dom.kpiOpenSlots.textContent = 'Closed';
+        dom.kpiOpenSlotsNote.textContent = 'Sunday Closed';
+      }
     } else {
-      dom.boardAvailabilityMeta.textContent =
+      els.dateReadable.textContent = S.formatReadableDate(board.date);
+      els.availabilityMeta.textContent =
         String(board.freeCount) +
         ' free · ' +
         String(board.bookedCount) +
         ' booked · ' +
         (activeDoctor ? activeDoctor.name : '');
-      dom.kpiOpenSlots.textContent =
-        String(board.freeCount) + ' / ' + String(board.totalBookableCapacity);
-      dom.kpiOpenSlotsNote.textContent =
-        (activeDoctor ? activeDoctor.name : 'Active doctor') +
-        ' on ' +
-        state.selectedDate;
-    }
-
-    if (state.selectedSlot) {
-      var selectedStillFree = board.slots.some(function (s) {
-        return s.code === state.selectedSlot && s.bookable;
-      });
-      if (!selectedStillFree) {
-        state.selectedSlot = '';
+      if (viewKey === 'hospital') {
+        dom.kpiOpenSlots.textContent =
+          String(board.freeCount) + ' / ' + String(board.totalBookableCapacity);
+        dom.kpiOpenSlotsNote.textContent =
+          (activeDoctor ? activeDoctor.name : 'Doctor') + ' on ' + board.date;
       }
     }
 
-    dom.slotBoardContainer.textContent = '';
+    if (vState.selectedSlot) {
+      var stillBookable = board.slots.some(function (s) {
+        return s.code === vState.selectedSlot && s.bookable;
+      });
+      if (!stillBookable) {
+        vState.selectedSlot = '';
+      }
+    }
+
+    populateSlotSelect(
+      els.bookSlot,
+      vState.doctorId,
+      vState.dateText,
+      vState.selectedSlot,
+      null
+    );
+
+    els.slotBoard.textContent = '';
+
+    if (!board.validDate) {
+      var invalidCard = document.createElement('div');
+      invalidCard.className = 'sunday-closed-card';
+
+      var invTitle = document.createElement('h3');
+      invTitle.className = 'sunday-closed-title';
+      invTitle.textContent = 'Enter a Valid Date (dd-mm-yy)';
+
+      var invCopy = document.createElement('p');
+      invCopy.className = 'sunday-closed-copy';
+      invCopy.textContent =
+        'Use the dd-mm-yy format (for example, 19-12-26) or choose a date from the calendar picker to view available slots.';
+
+      invalidCard.appendChild(invTitle);
+      invalidCard.appendChild(invCopy);
+      els.slotBoard.appendChild(invalidCard);
+      return;
+    }
 
     if (board.isSunday) {
       var closedCard = document.createElement('div');
@@ -368,23 +576,23 @@
 
       var closedTitle = document.createElement('h3');
       closedTitle.className = 'sunday-closed-title';
-      closedTitle.textContent = 'Clinic Closed on Sundays';
+      closedTitle.textContent = 'Sunday Closed';
 
       var closedCopy = document.createElement('p');
       closedCopy.className = 'sunday-closed-copy';
       closedCopy.textContent =
-        'Appointments cannot be scheduled on Sundays. Regular clinic hours resume Monday at 9:00 AM.';
+        'The clinic is closed on Sundays and no appointments can be booked. Clinic hours resume Monday at 9:00 AM.';
 
       var jumpBtn = document.createElement('button');
       jumpBtn.type = 'button';
       jumpBtn.className = 'btn btn-primary btn-sm';
       jumpBtn.textContent = 'Jump to Monday';
       jumpBtn.addEventListener('click', function () {
-        var nextMonday = S.addDaysISO(state.selectedDate, 1);
-        if (nextMonday) {
-          state.selectedDate = nextMonday;
-          state.selectedSlot = '';
-          clearBookingErrors();
+        var nextMon = S.addDaysDDMMYY(board.date, 1);
+        if (nextMon) {
+          vState.dateText = nextMon;
+          vState.selectedSlot = '';
+          clearFormErrors(viewKey);
           renderAll();
         }
       });
@@ -392,7 +600,7 @@
       closedCard.appendChild(closedTitle);
       closedCard.appendChild(closedCopy);
       closedCard.appendChild(jumpBtn);
-      dom.slotBoardContainer.appendChild(closedCard);
+      els.slotBoard.appendChild(closedCard);
       return;
     }
 
@@ -403,31 +611,36 @@
       return s.period === 'afternoon';
     });
 
-    dom.slotBoardContainer.appendChild(
-      createSlotGroup('Morning Session · 9:00 AM – 1:00 PM', morningSlots)
+    els.slotBoard.appendChild(
+      createSlotGroup(viewKey, 'Morning Session · 9:00 AM – 1:00 PM', morningSlots)
     );
 
+    // One visible, disabled, non-clickable orange Lunch Break block spanning 1:00 PM - 2:00 PM
     var lunchBar = document.createElement('div');
     lunchBar.className = 'lunch-break-bar';
-    lunchBar.setAttribute('aria-label', 'Lunch break 1:00 PM to 2:00 PM unavailable');
+    lunchBar.setAttribute('role', 'note');
+    lunchBar.setAttribute('aria-disabled', 'true');
+    lunchBar.setAttribute('aria-label', 'Lunch Break — Unavailable, 1:00 PM to 2:00 PM');
 
     var lunchTime = document.createElement('span');
     lunchTime.className = 'lunch-break-time';
     lunchTime.textContent = '1:00 PM – 2:00 PM';
 
-    var lunchNote = document.createElement('span');
-    lunchNote.textContent = 'Clinic Lunch Break · Not Bookable';
+    var lunchLabel = document.createElement('span');
+    lunchLabel.textContent = 'Lunch Break — Unavailable';
 
     lunchBar.appendChild(lunchTime);
-    lunchBar.appendChild(lunchNote);
-    dom.slotBoardContainer.appendChild(lunchBar);
+    lunchBar.appendChild(lunchLabel);
+    els.slotBoard.appendChild(lunchBar);
 
-    dom.slotBoardContainer.appendChild(
-      createSlotGroup('Afternoon Session · 2:00 PM – 5:00 PM', afternoonSlots)
+    els.slotBoard.appendChild(
+      createSlotGroup(viewKey, 'Afternoon Session · 2:00 PM – 5:00 PM', afternoonSlots)
     );
   }
 
-  function createSlotGroup(headingText, slots) {
+  function createSlotGroup(viewKey, headingText, slots) {
+    var els = getViewElements(viewKey);
+    var vState = els.viewState;
     var wrapper = document.createElement('div');
 
     var heading = document.createElement('h3');
@@ -443,60 +656,57 @@
       btn.type = 'button';
       btn.className = 'slot-tile';
       btn.dataset.slotCode = slot.code;
+      btn.dataset.slotStatus = slot.status;
 
-      var isSelected = slot.bookable && state.selectedSlot === slot.code;
-
-      if (isSelected) {
-        btn.classList.add('slot-selected');
-      } else if (slot.status === 'booked') {
-        btn.classList.add('slot-booked');
-        btn.disabled = true;
-      } else if (slot.status === 'past') {
-        btn.classList.add('slot-past');
-        btn.disabled = true;
-      } else {
-        btn.classList.add('slot-free');
-      }
+      var isSelected = slot.bookable && vState.selectedSlot === slot.code;
 
       var timeEl = document.createElement('span');
       timeEl.className = 'slot-time';
-      var startPeriod = slot.startLabel.slice(-2);
-      var endPeriod = slot.endLabel.slice(-2);
-      if (startPeriod === endPeriod) {
-        timeEl.textContent =
-          slot.startLabel.slice(0, -3) + ' – ' + slot.endLabel;
-      } else {
-        timeEl.textContent = slot.startLabel + ' – ' + slot.endLabel;
-      }
+      timeEl.textContent = formatCompactTileTime(slot);
 
       var statusEl = document.createElement('span');
       statusEl.className = 'slot-status';
 
       if (isSelected) {
+        btn.classList.add('slot-selected');
         statusEl.textContent = 'Selected';
         btn.setAttribute('aria-pressed', 'true');
-        btn.setAttribute('aria-label', slot.rangeLabel + ' selected for booking');
+        btn.setAttribute('aria-label', slot.rangeLabel + ' Selected');
       } else if (slot.status === 'booked') {
-        var who = slot.appointment ? slot.appointment.patientName : 'Reserved';
-        statusEl.textContent = 'Booked · ' + who;
-        btn.setAttribute('aria-label', slot.rangeLabel + ' booked by ' + who);
+        btn.classList.add('slot-booked');
+        btn.disabled = true;
+        if (viewKey === 'hospital') {
+          var who = slot.appointment ? slot.appointment.patientName : 'Reserved';
+          statusEl.textContent = 'Booked · ' + who;
+          btn.setAttribute('aria-label', slot.rangeLabel + ' Booked by ' + who);
+        } else {
+          // Strict patient privacy in Patient View: show ONLY "Booked"
+          statusEl.textContent = 'Booked';
+          btn.setAttribute('aria-label', slot.rangeLabel + ' Booked');
+        }
       } else if (slot.status === 'past') {
+        btn.classList.add('slot-past');
+        btn.setAttribute('aria-disabled', 'true');
         statusEl.textContent = 'Past';
-        btn.setAttribute('aria-label', slot.rangeLabel + ' in the past');
+        btn.setAttribute('aria-label', slot.rangeLabel + ' Past, not selectable');
+        btn.addEventListener('click', function () {
+          showNotSelectablePopup();
+        });
       } else {
+        btn.classList.add('slot-free');
         statusEl.textContent = 'Free';
         btn.setAttribute('aria-pressed', 'false');
-        btn.setAttribute('aria-label', 'Select free slot ' + slot.rangeLabel);
+        btn.setAttribute('aria-label', slot.rangeLabel + ' Free');
       }
 
       if (slot.bookable) {
         btn.addEventListener('click', function () {
-          state.selectedSlot = slot.code;
-          dom.bookingSlotSelect.value = slot.code;
-          dom.fieldErrors.slot.textContent = '';
-          dom.bookingSlotSelect.removeAttribute('aria-invalid');
-          renderSlotBoard();
-          dom.patientNameInput.focus();
+          vState.selectedSlot = slot.code;
+          els.bookSlot.value = slot.code;
+          els.fieldErrors.slot.textContent = '';
+          els.bookSlot.removeAttribute('aria-invalid');
+          renderSlotBoardForView(viewKey);
+          els.bookName.focus();
         });
       }
 
@@ -509,113 +719,33 @@
     return wrapper;
   }
 
-  function renderSummaryKPIs() {
-    var now = new Date();
-    var metrics = S.getSummaryMetrics(state.appointments, now);
-    dom.kpiTodayCount.textContent = String(metrics.todayTotal);
-    dom.kpiTodayDate.textContent = S.formatReadableDate(metrics.todayISO);
-    dom.kpiUpcomingCount.textContent = String(metrics.upcomingTotal);
-    dom.kpiDoctorCount.textContent = String(state.doctors.length);
-  }
+  function createAppointmentRow(appt, now, includePatientColumn) {
+    var doc = S.findDoctorById(state.doctors, appt.doctorId);
+    var statusKey = S.getAppointmentStatus(appt, now);
+    var tr = document.createElement('tr');
+    tr.dataset.appointmentId = appt.id;
 
-  function getFilteredAppointments() {
-    var now = new Date();
-    var todayISO = S.formatDateISO(now);
-    var query = state.filterSearch.trim().toLowerCase();
-    var queryDigits = S.normalizePhone(query);
+    // Booking ID
+    var tdId = document.createElement('td');
+    var idSpan = document.createElement('span');
+    idSpan.className = 'booking-id-code tabular';
+    idSpan.textContent = appt.bookingId || appt.id;
+    tdId.appendChild(idSpan);
+    tr.appendChild(tdId);
 
-    return state.appointments.filter(function (appt) {
-      if (state.filterDoctorId !== 'all' && appt.doctorId !== state.filterDoctorId) {
-        return false;
-      }
+    // Date & Time
+    var tdDateTime = document.createElement('td');
+    var dateSpan = document.createElement('span');
+    dateSpan.className = 'cell-primary tabular';
+    dateSpan.textContent = S.formatReadableDate(appt.date);
+    var timeSpan = document.createElement('span');
+    timeSpan.className = 'cell-secondary tabular';
+    timeSpan.textContent = S.formatSlotLabel(appt.slot);
+    tdDateTime.appendChild(dateSpan);
+    tdDateTime.appendChild(timeSpan);
+    tr.appendChild(tdDateTime);
 
-      var slotTs = S.getSlotStartTimestamp(appt.date, appt.slot);
-      var isUpcoming = slotTs !== null && slotTs > now.getTime();
-      var isToday = appt.date === todayISO;
-
-      if (state.filterScope === 'today' && !isToday) {
-        return false;
-      }
-      if (state.filterScope === 'upcoming' && !isUpcoming) {
-        return false;
-      }
-      if (state.filterScope === 'past' && isUpcoming) {
-        return false;
-      }
-
-      if (query) {
-        var nameMatch = appt.patientName.toLowerCase().indexOf(query) !== -1;
-        var phoneMatch =
-          appt.phone.toLowerCase().indexOf(query) !== -1 ||
-          (queryDigits.length > 0 && appt.normalizedPhone.indexOf(queryDigits) !== -1);
-        if (!nameMatch && !phoneMatch) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }
-
-  function renderAppointmentsTable() {
-    var now = new Date();
-    var filtered = getFilteredAppointments();
-    var hasActiveFilters =
-      state.filterSearch.trim() !== '' ||
-      state.filterDoctorId !== 'all' ||
-      state.filterScope !== 'all';
-
-    dom.appointmentsCountSummary.textContent =
-      'Showing ' +
-      String(filtered.length) +
-      ' of ' +
-      String(state.appointments.length) +
-      ' scheduled appointment' +
-      (state.appointments.length === 1 ? '' : 's') +
-      '.';
-
-    dom.clearAllBtn.disabled = state.appointments.length === 0;
-    dom.appointmentsTbody.textContent = '';
-
-    if (filtered.length === 0) {
-      dom.appointmentsTableWrap.hidden = true;
-      dom.appointmentsEmpty.hidden = false;
-      if (hasActiveFilters && state.appointments.length > 0) {
-        dom.emptyStateTitle.textContent = 'No appointments match your filters';
-        dom.emptyStateDesc.textContent =
-          'Try clearing your search term or switching back to All appointments.';
-        dom.emptyResetFiltersBtn.hidden = false;
-      } else {
-        dom.emptyStateTitle.textContent = 'No scheduled appointments yet';
-        dom.emptyStateDesc.textContent =
-          'Choose a doctor, date, and free 30-minute slot above to schedule a visit.';
-        dom.emptyResetFiltersBtn.hidden = true;
-      }
-      return;
-    }
-
-    dom.appointmentsTableWrap.hidden = false;
-    dom.appointmentsEmpty.hidden = true;
-
-    filtered.forEach(function (appt) {
-      var doc = S.findDoctorById(state.doctors, appt.doctorId);
-      var statusKey = S.getAppointmentStatus(appt, now);
-
-      var tr = document.createElement('tr');
-      tr.dataset.appointmentId = appt.id;
-
-      // Date & Time
-      var tdDateTime = document.createElement('td');
-      var dateSpan = document.createElement('span');
-      dateSpan.className = 'cell-primary tabular';
-      dateSpan.textContent = S.formatReadableDate(appt.date);
-      var timeSpan = document.createElement('span');
-      timeSpan.className = 'cell-secondary tabular';
-      timeSpan.textContent = S.formatSlotLabel(appt.slot);
-      tdDateTime.appendChild(dateSpan);
-      tdDateTime.appendChild(timeSpan);
-
-      // Patient
+    if (includePatientColumn) {
       var tdPatient = document.createElement('td');
       var patientName = document.createElement('span');
       patientName.className = 'cell-primary';
@@ -625,106 +755,260 @@
       patientPhone.textContent = appt.phone;
       tdPatient.appendChild(patientName);
       tdPatient.appendChild(patientPhone);
-
-      // Doctor
-      var tdDoctor = document.createElement('td');
-      var docName = document.createElement('span');
-      docName.className = 'cell-primary';
-      docName.textContent = doc ? doc.name : 'Unknown Doctor';
-      var docSpec = document.createElement('span');
-      docSpec.className = 'cell-secondary';
-      docSpec.textContent = doc ? doc.specialty : '';
-      tdDoctor.appendChild(docName);
-      tdDoctor.appendChild(docSpec);
-
-      // Status (clean semantic text, no pills)
-      var tdStatus = document.createElement('td');
-      var statusSpan = document.createElement('span');
-      statusSpan.className = 'status-text';
-      if (statusKey === 'today-upcoming') {
-        statusSpan.classList.add('status-today');
-        statusSpan.textContent = 'Today · Upcoming';
-      } else if (statusKey === 'completed-today') {
-        statusSpan.classList.add('status-past');
-        statusSpan.textContent = 'Today · Past';
-      } else if (statusKey === 'upcoming') {
-        statusSpan.classList.add('status-upcoming');
-        statusSpan.textContent = 'Upcoming';
-      } else {
-        statusSpan.classList.add('status-past');
-        statusSpan.textContent = 'Past';
-      }
-      tdStatus.appendChild(statusSpan);
-
-      // Actions
-      var tdActions = document.createElement('td');
-      tdActions.className = 'col-actions';
-      var actionsWrap = document.createElement('div');
-      actionsWrap.className = 'row-actions';
-
-      var rescheduleBtn = document.createElement('button');
-      rescheduleBtn.type = 'button';
-      rescheduleBtn.className = 'btn btn-secondary btn-sm';
-      rescheduleBtn.textContent = 'Reschedule';
-      rescheduleBtn.setAttribute(
-        'aria-label',
-        'Reschedule appointment for ' +
-          appt.patientName +
-          ' on ' +
-          appt.date +
-          ' at ' +
-          S.formatSlotStart(appt.slot)
-      );
-      rescheduleBtn.addEventListener('click', function () {
-        openRescheduleDialog(appt.id);
-      });
-
-      var cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'btn btn-danger-outline btn-sm';
-      cancelBtn.textContent = 'Cancel';
-      cancelBtn.setAttribute(
-        'aria-label',
-        'Cancel appointment for ' +
-          appt.patientName +
-          ' on ' +
-          appt.date +
-          ' at ' +
-          S.formatSlotStart(appt.slot)
-      );
-      cancelBtn.addEventListener('click', function () {
-        openCancelDialog(appt.id);
-      });
-
-      actionsWrap.appendChild(rescheduleBtn);
-      actionsWrap.appendChild(cancelBtn);
-      tdActions.appendChild(actionsWrap);
-
-      tr.appendChild(tdDateTime);
       tr.appendChild(tdPatient);
-      tr.appendChild(tdDoctor);
-      tr.appendChild(tdStatus);
-      tr.appendChild(tdActions);
+    }
 
-      dom.appointmentsTbody.appendChild(tr);
+    // Doctor
+    var tdDoctor = document.createElement('td');
+    var docName = document.createElement('span');
+    docName.className = 'cell-primary';
+    docName.textContent = doc ? doc.name : 'Doctor';
+    var docSpec = document.createElement('span');
+    docSpec.className = 'cell-secondary';
+    docSpec.textContent = doc ? doc.specialty : '';
+    tdDoctor.appendChild(docName);
+    tdDoctor.appendChild(docSpec);
+    tr.appendChild(tdDoctor);
+
+    // Status
+    var tdStatus = document.createElement('td');
+    var statusSpan = document.createElement('span');
+    statusSpan.className = 'status-text';
+    if (statusKey === 'today-upcoming') {
+      statusSpan.classList.add('status-today');
+      statusSpan.textContent = 'Today · Upcoming';
+    } else if (statusKey === 'completed-today') {
+      statusSpan.classList.add('status-past');
+      statusSpan.textContent = 'Today · Past';
+    } else if (statusKey === 'upcoming') {
+      statusSpan.classList.add('status-upcoming');
+      statusSpan.textContent = 'Upcoming';
+    } else {
+      statusSpan.classList.add('status-past');
+      statusSpan.textContent = 'Past';
+    }
+    tdStatus.appendChild(statusSpan);
+    tr.appendChild(tdStatus);
+
+    // Actions
+    var tdActions = document.createElement('td');
+    tdActions.className = 'col-actions';
+    var actionsWrap = document.createElement('div');
+    actionsWrap.className = 'row-actions';
+
+    var rescheduleBtn = document.createElement('button');
+    rescheduleBtn.type = 'button';
+    rescheduleBtn.className = 'btn btn-secondary btn-sm';
+    rescheduleBtn.textContent = 'Reschedule';
+    rescheduleBtn.setAttribute(
+      'aria-label',
+      'Reschedule ' + (appt.bookingId || appt.id) + ' for ' + appt.patientName
+    );
+    rescheduleBtn.addEventListener('click', function () {
+      openRescheduleDialog(appt.id);
+    });
+
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn btn-danger-outline btn-sm';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.setAttribute(
+      'aria-label',
+      'Cancel ' + (appt.bookingId || appt.id) + ' for ' + appt.patientName
+    );
+    cancelBtn.addEventListener('click', function () {
+      openCancelDialog(appt.id);
+    });
+
+    actionsWrap.appendChild(rescheduleBtn);
+    actionsWrap.appendChild(cancelBtn);
+    tdActions.appendChild(actionsWrap);
+    tr.appendChild(tdActions);
+
+    return tr;
+  }
+
+  function renderPatientLookup() {
+    dom.patientLookupResults.textContent = '';
+
+    if (!state.patient.hasSearched) {
+      dom.patientLookupError.hidden = true;
+      var hint = document.createElement('div');
+      hint.className = 'lookup-hint-box';
+      hint.textContent =
+        'Enter your phone number or Booking ID above to view, cancel, or reschedule your appointments.';
+      dom.patientLookupResults.appendChild(hint);
+      return;
+    }
+
+    var res = S.findPatientAppointments(
+      state.patient.lookupQuery,
+      state.appointments
+    );
+
+    if (!res.valid) {
+      dom.patientLookupError.textContent = res.error;
+      dom.patientLookupError.hidden = false;
+      return;
+    }
+
+    dom.patientLookupError.hidden = true;
+
+    if (res.matches.length === 0) {
+      var empty = document.createElement('div');
+      empty.className = 'lookup-hint-box';
+      empty.textContent =
+        'No appointments found for "' + state.patient.lookupQuery + '".';
+      dom.patientLookupResults.appendChild(empty);
+      return;
+    }
+
+    var wrap = document.createElement('div');
+    wrap.className = 'table-wrap';
+
+    var table = document.createElement('table');
+    table.className = 'appointments-table';
+
+    var thead = document.createElement('thead');
+    var headRow = document.createElement('tr');
+    ['Booking ID', 'Date & Time', 'Patient', 'Doctor', 'Status', 'Actions'].forEach(
+      function (title, idx) {
+        var th = document.createElement('th');
+        th.scope = 'col';
+        if (idx === 5) {
+          th.className = 'col-actions';
+        }
+        th.textContent = title;
+        headRow.appendChild(th);
+      }
+    );
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    var tbody = document.createElement('tbody');
+    var now = new Date();
+    res.matches.forEach(function (appt) {
+      tbody.appendChild(createAppointmentRow(appt, now, true));
+    });
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    dom.patientLookupResults.appendChild(wrap);
+  }
+
+  function renderHospitalKPIs() {
+    var now = new Date();
+    var metrics = S.getSummaryMetrics(state.appointments, now);
+    dom.kpiTodayCount.textContent = String(metrics.todayTotal);
+    dom.kpiTodayDate.textContent = S.formatReadableDate(metrics.todayDDMMYY);
+    dom.kpiUpcomingCount.textContent = String(metrics.upcomingTotal);
+    dom.kpiDoctorCount.textContent = String(state.doctors.length);
+  }
+
+  function getFilteredHospitalAppointments() {
+    var now = new Date();
+    var todayDDMMYY = S.formatDateDDMMYY(now);
+    var query = state.hospital.search.trim().toLowerCase();
+    var queryNormalizedPhone = S.normalizePhone(query).replace(/\D/g, '');
+
+    return state.appointments.filter(function (appt) {
+      if (
+        state.hospital.filterDoctorId !== 'all' &&
+        appt.doctorId !== state.hospital.filterDoctorId
+      ) {
+        return false;
+      }
+
+      var slotTs = S.getSlotStartTimestamp(appt.date, appt.slot);
+      var isUpcoming = slotTs !== null && slotTs > now.getTime();
+      var isToday = appt.date === todayDDMMYY;
+
+      if (state.hospital.filterScope === 'today' && !isToday) {
+        return false;
+      }
+      if (state.hospital.filterScope === 'upcoming' && !isUpcoming) {
+        return false;
+      }
+      if (state.hospital.filterScope === 'past' && isUpcoming) {
+        return false;
+      }
+
+      if (query) {
+        var nameMatch = appt.patientName.toLowerCase().indexOf(query) !== -1;
+        var idMatch = (appt.bookingId || appt.id).toLowerCase().indexOf(query) !== -1;
+        var phoneMatch =
+          appt.phone.toLowerCase().indexOf(query) !== -1 ||
+          (queryNormalizedPhone.length > 0 &&
+            appt.normalizedPhone.indexOf(queryNormalizedPhone) !== -1);
+        if (!nameMatch && !idMatch && !phoneMatch) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+  }
+
+  function renderHospitalAppointmentsTable() {
+    var now = new Date();
+    populateDoctorSelect(
+      dom.hospitalFilterDoctor,
+      state.hospital.filterDoctorId,
+      true
+    );
+
+    var filtered = getFilteredHospitalAppointments();
+    var hasActiveFilters =
+      state.hospital.search.trim() !== '' ||
+      state.hospital.filterDoctorId !== 'all' ||
+      state.hospital.filterScope !== 'all';
+
+    dom.hospitalAppointmentsSummary.textContent =
+      'Showing ' +
+      String(filtered.length) +
+      ' of ' +
+      String(state.appointments.length) +
+      ' scheduled appointment' +
+      (state.appointments.length === 1 ? '' : 's') +
+      '.';
+
+    dom.hospitalClearAllBtn.disabled = state.appointments.length === 0;
+    dom.hospitalAppointmentsTbody.textContent = '';
+
+    if (filtered.length === 0) {
+      dom.hospitalTableWrap.hidden = true;
+      dom.hospitalEmpty.hidden = false;
+      if (hasActiveFilters && state.appointments.length > 0) {
+        dom.hospitalEmptyTitle.textContent = 'No appointments match your search or filters';
+        dom.hospitalEmptyDesc.textContent =
+          'Try clearing your search or switching back to All appointments.';
+        dom.hospitalEmptyResetBtn.hidden = false;
+      } else {
+        dom.hospitalEmptyTitle.textContent = 'No scheduled appointments yet';
+        dom.hospitalEmptyDesc.textContent =
+          'Book a free slot above to schedule the first appointment.';
+        dom.hospitalEmptyResetBtn.hidden = true;
+      }
+      return;
+    }
+
+    dom.hospitalTableWrap.hidden = false;
+    dom.hospitalEmpty.hidden = true;
+
+    filtered.forEach(function (appt) {
+      dom.hospitalAppointmentsTbody.appendChild(
+        createAppointmentRow(appt, now, true)
+      );
     });
   }
 
   function renderAll() {
-    updateClockDisplay();
-    populateDoctorSelect(dom.bookingDoctorSelect, state.selectedDoctorId, false);
-    populateDoctorSelect(dom.filterDoctorSelect, state.filterDoctorId, true);
-    renderDoctorRoster();
-    renderSummaryKPIs();
-    renderSlotBoard();
-    populateSlotSelect(
-      dom.bookingSlotSelect,
-      state.selectedDoctorId,
-      state.selectedDate,
-      state.selectedSlot,
-      null
-    );
-    renderAppointmentsTable();
+    updateClockDisplays();
+    renderLandingDoctors();
+    renderSlotBoardForView('patient');
+    renderPatientLookup();
+    renderHospitalKPIs();
+    renderSlotBoardForView('hospital');
+    renderHospitalAppointmentsTable();
   }
 
   function renderBookingSummaryBox(container, appt) {
@@ -732,10 +1016,10 @@
     var doc = S.findDoctorById(state.doctors, appt.doctorId);
 
     var line1 = document.createElement('div');
-    var strongName = document.createElement('strong');
-    strongName.textContent = appt.patientName;
-    line1.appendChild(strongName);
-    line1.appendChild(document.createTextNode(' · ' + appt.phone));
+    var strongId = document.createElement('strong');
+    strongId.textContent = (appt.bookingId || appt.id) + ' · ' + appt.patientName;
+    line1.appendChild(strongId);
+    line1.appendChild(document.createTextNode(' (' + appt.phone + ')'));
 
     var line2 = document.createElement('div');
     line2.textContent =
@@ -769,10 +1053,12 @@
     renderBookingSummaryBox(dom.rescheduleCurrentSummary, target);
     populateDoctorSelect(dom.rescheduleDoctorSelect, target.doctorId, false);
 
-    var initialDate = S.isDateInPast(target.date, new Date()) || S.isSunday(target.date)
-      ? S.getDefaultOpenDate(new Date())
-      : target.date;
-    dom.rescheduleDateInput.value = initialDate;
+    var initialDate =
+      S.isDateInPast(target.date, new Date()) || S.isSunday(target.date)
+        ? S.getDefaultOpenDate(new Date())
+        : target.date;
+    dom.rescheduleDateText.value = initialDate;
+    dom.rescheduleDatePicker.value = S.ddmmyyToISO(initialDate);
 
     populateSlotSelect(
       dom.rescheduleSlotSelect,
@@ -782,11 +1068,7 @@
       target.id
     );
 
-    if (typeof dom.rescheduleDialog.showModal === 'function') {
-      dom.rescheduleDialog.showModal();
-    } else {
-      dom.rescheduleDialog.setAttribute('open', 'open');
-    }
+    openDialog(dom.rescheduleDialog);
   }
 
   function openCancelDialog(appointmentId) {
@@ -803,27 +1085,192 @@
 
     state.pendingCancelId = target.id;
     renderBookingSummaryBox(dom.cancelSummaryBox, target);
-
-    if (typeof dom.cancelDialog.showModal === 'function') {
-      dom.cancelDialog.showModal();
-    } else {
-      dom.cancelDialog.setAttribute('open', 'open');
-    }
+    openDialog(dom.cancelDialog);
   }
 
-  function closeDialogById(dialogId) {
-    var dlg = document.getElementById(dialogId);
-    if (!dlg) {
-      return;
+  function bindViewWorkspace(viewKey) {
+    var els = getViewElements(viewKey);
+    var vState = els.viewState;
+    var prevBtn =
+      viewKey === 'patient' ? dom.patientPrevDayBtn : dom.hospitalPrevDayBtn;
+    var nextBtn =
+      viewKey === 'patient' ? dom.patientNextDayBtn : dom.hospitalNextDayBtn;
+    var todayBtn =
+      viewKey === 'patient' ? dom.patientTodayBtn : dom.hospitalTodayBtn;
+    var resetBtn =
+      viewKey === 'patient' ? dom.patientBookResetBtn : dom.hospitalBookResetBtn;
+
+    function applyDateChange(newDDMMYY) {
+      vState.dateText = newDDMMYY;
+      vState.selectedSlot = '';
+      clearFormErrors(viewKey);
+      renderAll();
     }
-    if (typeof dlg.close === 'function' && dlg.open) {
-      dlg.close();
-    } else {
-      dlg.removeAttribute('open');
-    }
+
+    els.boardDoctor.addEventListener('change', function () {
+      vState.doctorId = els.boardDoctor.value;
+      vState.selectedSlot = '';
+      clearFormErrors(viewKey);
+      renderAll();
+    });
+
+    els.bookDoctor.addEventListener('change', function () {
+      vState.doctorId = els.bookDoctor.value;
+      vState.selectedSlot = '';
+      clearFormErrors(viewKey);
+      renderAll();
+    });
+
+    els.boardDateText.addEventListener('input', function () {
+      vState.dateText = els.boardDateText.value.trim();
+      els.bookDateText.value = vState.dateText;
+      var iso = S.ddmmyyToISO(vState.dateText);
+      els.boardDatePicker.value = iso;
+      els.bookDatePicker.value = iso;
+      vState.selectedSlot = '';
+      clearFormErrors(viewKey);
+      renderSlotBoardForView(viewKey);
+    });
+
+    els.bookDateText.addEventListener('input', function () {
+      vState.dateText = els.bookDateText.value.trim();
+      els.boardDateText.value = vState.dateText;
+      var iso = S.ddmmyyToISO(vState.dateText);
+      els.boardDatePicker.value = iso;
+      els.bookDatePicker.value = iso;
+      vState.selectedSlot = '';
+      clearFormErrors(viewKey);
+      renderSlotBoardForView(viewKey);
+    });
+
+    els.boardDatePicker.addEventListener('change', function () {
+      var converted = S.isoToDDMMYY(els.boardDatePicker.value);
+      if (converted) {
+        applyDateChange(converted);
+      }
+    });
+
+    els.bookDatePicker.addEventListener('change', function () {
+      var converted = S.isoToDDMMYY(els.bookDatePicker.value);
+      if (converted) {
+        applyDateChange(converted);
+      }
+    });
+
+    prevBtn.addEventListener('click', function () {
+      var base = S.parseDDMMYY(vState.dateText)
+        ? vState.dateText
+        : S.formatDateDDMMYY(new Date());
+      var prev = S.addDaysDDMMYY(base, -1);
+      if (prev) {
+        applyDateChange(prev);
+      }
+    });
+
+    nextBtn.addEventListener('click', function () {
+      var base = S.parseDDMMYY(vState.dateText)
+        ? vState.dateText
+        : S.formatDateDDMMYY(new Date());
+      var next = S.addDaysDDMMYY(base, 1);
+      if (next) {
+        applyDateChange(next);
+      }
+    });
+
+    todayBtn.addEventListener('click', function () {
+      applyDateChange(S.formatDateDDMMYY(new Date()));
+    });
+
+    els.bookSlot.addEventListener('change', function () {
+      vState.selectedSlot = els.bookSlot.value;
+      els.fieldErrors.slot.textContent = '';
+      els.bookSlot.removeAttribute('aria-invalid');
+      renderSlotBoardForView(viewKey);
+    });
+
+    els.bookForm.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var now = new Date();
+      var request = {
+        patientName: els.bookName.value,
+        phone: els.bookPhone.value,
+        doctorId: els.bookDoctor.value,
+        date: els.bookDateText.value,
+        slot: els.bookSlot.value
+      };
+
+      var result = S.bookAppointment(request, state, { now: now });
+      if (!result.ok) {
+        renderFormErrors(viewKey, result.errors, result.error);
+        return;
+      }
+
+      state.appointments = result.appointments;
+      state.nextBookingSeq = result.nextBookingSeq;
+      vState.doctorId = result.appointment.doctorId;
+      vState.dateText = result.appointment.date;
+      vState.selectedSlot = '';
+
+      if (viewKey === 'patient') {
+        state.patient.lookupQuery = result.appointment.bookingId;
+        state.patient.hasSearched = true;
+        dom.patientLookupInput.value = result.appointment.bookingId;
+      }
+
+      persist();
+
+      els.bookName.value = '';
+      els.bookPhone.value = '';
+      clearFormErrors(viewKey);
+      renderAll();
+
+      var doc = S.findDoctorById(state.doctors, result.appointment.doctorId);
+      showStatusBanner(
+        'Confirmed ' +
+          result.appointment.bookingId +
+          ' for ' +
+          result.appointment.patientName +
+          ' with ' +
+          (doc ? doc.name : 'doctor') +
+          ' on ' +
+          S.formatReadableDate(result.appointment.date) +
+          ' at ' +
+          S.formatSlotStart(result.appointment.slot) +
+          '.',
+        false
+      );
+    });
+
+    resetBtn.addEventListener('click', function (event) {
+      event.preventDefault();
+      els.bookName.value = '';
+      els.bookPhone.value = '';
+      vState.selectedSlot = '';
+      clearFormErrors(viewKey);
+      renderAll();
+      els.bookName.focus();
+    });
   }
 
-  // Event Bindings
+  // Bind Navigation & Global Controls
+  dom.brandHomeBtn.addEventListener('click', function () {
+    setActiveView('landing');
+  });
+
+  Array.prototype.forEach.call(dom.navButtons, function (btn) {
+    btn.addEventListener('click', function () {
+      setActiveView(btn.getAttribute('data-nav-view'));
+    });
+  });
+
+  dom.enterPatientBtn.addEventListener('click', function () {
+    setActiveView('patient');
+  });
+
+  dom.enterHospitalBtn.addEventListener('click', function () {
+    setActiveView('hospital');
+  });
+
   dom.themeToggleBtn.addEventListener('click', function () {
     var nextTheme = state.theme === 'dark' ? 'light' : 'dark';
     applyTheme(nextTheme);
@@ -834,152 +1281,75 @@
     dom.statusBanner.hidden = true;
   });
 
-  dom.boardDateInput.addEventListener('change', function () {
-    if (dom.boardDateInput.value) {
-      state.selectedDate = dom.boardDateInput.value;
-      state.selectedSlot = '';
-      clearBookingErrors();
-      renderAll();
-    }
-  });
+  // Bind Patient & Hospital Workspaces
+  bindViewWorkspace('patient');
+  bindViewWorkspace('hospital');
 
-  dom.prevDayBtn.addEventListener('click', function () {
-    var prev = S.addDaysISO(state.selectedDate, -1);
-    if (prev) {
-      state.selectedDate = prev;
-      state.selectedSlot = '';
-      clearBookingErrors();
-      renderAll();
-    }
-  });
-
-  dom.nextDayBtn.addEventListener('click', function () {
-    var next = S.addDaysISO(state.selectedDate, 1);
-    if (next) {
-      state.selectedDate = next;
-      state.selectedSlot = '';
-      clearBookingErrors();
-      renderAll();
-    }
-  });
-
-  dom.todayBtn.addEventListener('click', function () {
-    state.selectedDate = S.formatDateISO(new Date());
-    state.selectedSlot = '';
-    clearBookingErrors();
-    renderAll();
-  });
-
-  dom.bookingDoctorSelect.addEventListener('change', function () {
-    state.selectedDoctorId = dom.bookingDoctorSelect.value;
-    state.selectedSlot = '';
-    clearBookingErrors();
-    renderAll();
-  });
-
-  dom.bookingDateInput.addEventListener('change', function () {
-    state.selectedDate = dom.bookingDateInput.value;
-    state.selectedSlot = '';
-    clearBookingErrors();
-    renderAll();
-  });
-
-  dom.bookingSlotSelect.addEventListener('change', function () {
-    state.selectedSlot = dom.bookingSlotSelect.value;
-    dom.fieldErrors.slot.textContent = '';
-    dom.bookingSlotSelect.removeAttribute('aria-invalid');
-    renderSlotBoard();
-  });
-
-  dom.bookingForm.addEventListener('submit', function (event) {
+  // Patient Lookup Handlers
+  dom.patientLookupForm.addEventListener('submit', function (event) {
     event.preventDefault();
-    var now = new Date();
-    var request = {
-      patientName: dom.patientNameInput.value,
-      phone: dom.patientPhoneInput.value,
-      doctorId: dom.bookingDoctorSelect.value,
-      date: dom.bookingDateInput.value,
-      slot: dom.bookingSlotSelect.value
-    };
-
-    var result = S.bookAppointment(request, state, { now: now });
-    if (!result.ok) {
-      renderBookingErrors(result.errors, result.error);
-      return;
-    }
-
-    state.appointments = result.appointments;
-    state.selectedDoctorId = result.appointment.doctorId;
-    state.selectedDate = result.appointment.date;
-    state.selectedSlot = '';
-    persist();
-
-    dom.patientNameInput.value = '';
-    dom.patientPhoneInput.value = '';
-    clearBookingErrors();
-    renderAll();
-
-    var doc = S.findDoctorById(state.doctors, result.appointment.doctorId);
-    showStatusBanner(
-      'Booked ' +
-        result.appointment.patientName +
-        ' with ' +
-        (doc ? doc.name : 'doctor') +
-        ' on ' +
-        S.formatReadableDate(result.appointment.date) +
-        ' at ' +
-        S.formatSlotStart(result.appointment.slot) +
-        '.',
-      false
-    );
+    state.patient.lookupQuery = dom.patientLookupInput.value.trim();
+    state.patient.hasSearched = true;
+    renderPatientLookup();
   });
 
-  dom.bookResetBtn.addEventListener('click', function (event) {
-    event.preventDefault();
-    dom.patientNameInput.value = '';
-    dom.patientPhoneInput.value = '';
-    state.selectedSlot = '';
-    clearBookingErrors();
-    renderAll();
-    dom.patientNameInput.focus();
+  dom.patientLookupClearBtn.addEventListener('click', function () {
+    state.patient.lookupQuery = '';
+    state.patient.hasSearched = false;
+    dom.patientLookupInput.value = '';
+    dom.patientLookupError.hidden = true;
+    renderPatientLookup();
+    dom.patientLookupInput.focus();
   });
 
-  // Filters
-  dom.appointmentSearch.addEventListener('input', function () {
-    state.filterSearch = dom.appointmentSearch.value;
-    renderAppointmentsTable();
+  // Hospital Filters & Clear All
+  dom.hospitalSearchInput.addEventListener('input', function () {
+    state.hospital.search = dom.hospitalSearchInput.value;
+    renderHospitalAppointmentsTable();
   });
 
-  dom.filterDoctorSelect.addEventListener('change', function () {
-    state.filterDoctorId = dom.filterDoctorSelect.value;
-    renderAppointmentsTable();
+  dom.hospitalFilterDoctor.addEventListener('change', function () {
+    state.hospital.filterDoctorId = dom.hospitalFilterDoctor.value;
+    renderHospitalAppointmentsTable();
   });
 
-  Array.prototype.forEach.call(dom.scopeButtons, function (btn) {
+  Array.prototype.forEach.call(dom.hospitalScopeButtons, function (btn) {
     btn.addEventListener('click', function () {
-      state.filterScope = btn.dataset.scope || 'all';
-      Array.prototype.forEach.call(dom.scopeButtons, function (other) {
+      state.hospital.filterScope = btn.getAttribute('data-scope') || 'all';
+      Array.prototype.forEach.call(dom.hospitalScopeButtons, function (other) {
         other.classList.toggle('is-active', other === btn);
       });
-      renderAppointmentsTable();
+      renderHospitalAppointmentsTable();
     });
   });
 
-  dom.emptyResetFiltersBtn.addEventListener('click', function () {
-    state.filterSearch = '';
-    state.filterDoctorId = 'all';
-    state.filterScope = 'all';
-    dom.appointmentSearch.value = '';
-    dom.filterDoctorSelect.value = 'all';
-    Array.prototype.forEach.call(dom.scopeButtons, function (btn) {
-      btn.classList.toggle('is-active', btn.dataset.scope === 'all');
+  dom.hospitalEmptyResetBtn.addEventListener('click', function () {
+    state.hospital.search = '';
+    state.hospital.filterDoctorId = 'all';
+    state.hospital.filterScope = 'all';
+    dom.hospitalSearchInput.value = '';
+    dom.hospitalFilterDoctor.value = 'all';
+    Array.prototype.forEach.call(dom.hospitalScopeButtons, function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-scope') === 'all');
     });
-    renderAppointmentsTable();
+    renderHospitalAppointmentsTable();
   });
 
-  dom.emptyFocusBookingBtn.addEventListener('click', function () {
-    dom.patientNameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    dom.patientNameInput.focus();
+  dom.hospitalClearAllBtn.addEventListener('click', function () {
+    if (state.appointments.length === 0) {
+      return;
+    }
+    openDialog(dom.clearAllDialog);
+  });
+
+  dom.confirmClearAllBtn.addEventListener('click', function () {
+    state.appointments = [];
+    state.patient.selectedSlot = '';
+    state.hospital.selectedSlot = '';
+    persist();
+    closeDialogById('clear-all-dialog');
+    renderAll();
+    showStatusBanner('Cleared all scheduled appointments.', false);
   });
 
   // Reschedule Dialog Handlers
@@ -987,14 +1357,28 @@
     populateSlotSelect(
       dom.rescheduleSlotSelect,
       dom.rescheduleDoctorSelect.value,
-      dom.rescheduleDateInput.value,
+      dom.rescheduleDateText.value.trim(),
       dom.rescheduleSlotSelect.value,
       state.activeRescheduleId
     );
   }
 
   dom.rescheduleDoctorSelect.addEventListener('change', refreshRescheduleSlots);
-  dom.rescheduleDateInput.addEventListener('change', refreshRescheduleSlots);
+
+  dom.rescheduleDateText.addEventListener('input', function () {
+    dom.rescheduleDatePicker.value = S.ddmmyyToISO(
+      dom.rescheduleDateText.value.trim()
+    );
+    refreshRescheduleSlots();
+  });
+
+  dom.rescheduleDatePicker.addEventListener('change', function () {
+    var converted = S.isoToDDMMYY(dom.rescheduleDatePicker.value);
+    if (converted) {
+      dom.rescheduleDateText.value = converted;
+      refreshRescheduleSlots();
+    }
+  });
 
   dom.rescheduleForm.addEventListener('submit', function (event) {
     event.preventDefault();
@@ -1002,7 +1386,7 @@
       dom.rescheduleIdInput.value,
       {
         doctorId: dom.rescheduleDoctorSelect.value,
-        date: dom.rescheduleDateInput.value,
+        date: dom.rescheduleDateText.value,
         slot: dom.rescheduleSlotSelect.value
       },
       state,
@@ -1016,10 +1400,16 @@
     }
 
     state.appointments = result.appointments;
-    state.selectedDoctorId = result.appointment.doctorId;
-    state.selectedDate = result.appointment.date;
-    state.selectedSlot = '';
     state.activeRescheduleId = null;
+    if (state.activeView === 'patient') {
+      state.patient.doctorId = result.appointment.doctorId;
+      state.patient.dateText = result.appointment.date;
+      state.patient.selectedSlot = '';
+    } else if (state.activeView === 'hospital') {
+      state.hospital.doctorId = result.appointment.doctorId;
+      state.hospital.dateText = result.appointment.date;
+      state.hospital.selectedSlot = '';
+    }
     persist();
     closeDialogById('reschedule-dialog');
     renderAll();
@@ -1027,8 +1417,10 @@
     var doc = S.findDoctorById(state.doctors, result.appointment.doctorId);
     showStatusBanner(
       'Rescheduled ' +
+        result.appointment.bookingId +
+        ' (' +
         result.appointment.patientName +
-        ' to ' +
+        ') to ' +
         (doc ? doc.name : 'doctor') +
         ' on ' +
         S.formatReadableDate(result.appointment.date) +
@@ -1058,127 +1450,37 @@
     renderAll();
 
     showStatusBanner(
-      'Cancelled appointment for ' +
+      'Cancelled ' +
+        (result.removed.bookingId || result.removed.id) +
+        ' for ' +
         result.removed.patientName +
         ' on ' +
         S.formatReadableDate(result.removed.date) +
         ' at ' +
         S.formatSlotStart(result.removed.slot) +
-        '. Slot is now free.',
+        '. Slot is now Free.',
       false
     );
   });
 
-  // Add Doctor Dialog
-  dom.openAddDoctorBtn.addEventListener('click', function () {
-    dom.addDoctorAlert.hidden = true;
-    dom.addDoctorAlert.textContent = '';
-    dom.newDoctorNameInput.value = '';
-    dom.newDoctorSpecialtyInput.value = '';
-    if (typeof dom.addDoctorDialog.showModal === 'function') {
-      dom.addDoctorDialog.showModal();
-    } else {
-      dom.addDoctorDialog.setAttribute('open', 'open');
-    }
-    dom.newDoctorNameInput.focus();
-  });
-
-  dom.addDoctorForm.addEventListener('submit', function (event) {
-    event.preventDefault();
-    var result = S.addDoctor(
-      {
-        name: dom.newDoctorNameInput.value,
-        specialty: dom.newDoctorSpecialtyInput.value
-      },
-      state.doctors
-    );
-
-    if (!result.ok) {
-      dom.addDoctorAlert.textContent = result.error;
-      dom.addDoctorAlert.hidden = false;
-      return;
-    }
-
-    state.doctors = result.doctors;
-    state.selectedDoctorId = result.doctor.id;
-    state.selectedSlot = '';
-    persist();
-    closeDialogById('add-doctor-dialog');
-    renderAll();
-    showStatusBanner(
-      'Added ' + result.doctor.name + ' (' + result.doctor.specialty + ') to clinic roster.',
-      false
-    );
-  });
-
-  // Sample Data & Clear All
-  dom.loadSampleBtn.addEventListener('click', function () {
-    var samples = S.buildSeedAppointments(state.doctors, new Date());
-    var addedCount = 0;
-    samples.forEach(function (sample) {
-      var res = S.bookAppointment(
-        {
-          patientName: sample.patientName,
-          phone: sample.phone,
-          doctorId: sample.doctorId,
-          date: sample.date,
-          slot: sample.slot
-        },
-        state,
-        { now: new Date() }
-      );
-      if (res.ok) {
-        state.appointments = res.appointments;
-        addedCount += 1;
-      }
-    });
-    persist();
-    renderAll();
-    if (addedCount > 0) {
-      showStatusBanner(
-        'Loaded ' + String(addedCount) + ' sample upcoming appointment' + (addedCount === 1 ? '' : 's') + '.',
-        false
-      );
-    } else {
-      showStatusBanner('Sample slots are already occupied.', false);
-    }
-  });
-
-  dom.clearAllBtn.addEventListener('click', function () {
-    if (state.appointments.length === 0) {
-      return;
-    }
-    if (typeof dom.clearAllDialog.showModal === 'function') {
-      dom.clearAllDialog.showModal();
-    } else {
-      dom.clearAllDialog.setAttribute('open', 'open');
-    }
-  });
-
-  dom.confirmClearAllBtn.addEventListener('click', function () {
-    state.appointments = [];
-    state.selectedSlot = '';
-    persist();
-    closeDialogById('clear-all-dialog');
-    renderAll();
-    showStatusBanner('Cleared all scheduled appointments.', false);
-  });
-
-  // Generic Dialog Close Buttons
-  var closeButtons = document.querySelectorAll('[data-close-dialog]');
-  Array.prototype.forEach.call(closeButtons, function (btn) {
+  // Generic Close Dialog Buttons
+  var closeBtns = document.querySelectorAll('[data-close-dialog]');
+  Array.prototype.forEach.call(closeBtns, function (btn) {
     btn.addEventListener('click', function () {
       closeDialogById(btn.getAttribute('data-close-dialog'));
     });
   });
 
-  // Initialize
+  // Initialize App
   applyTheme(state.theme);
-  renderAll();
+  setActiveView(state.activeView);
+
   window.setInterval(function () {
-    updateClockDisplay();
-    renderSummaryKPIs();
-    renderSlotBoard();
-    renderAppointmentsTable();
+    updateClockDisplays();
+    renderHospitalKPIs();
+    renderSlotBoardForView('patient');
+    renderSlotBoardForView('hospital');
+    renderPatientLookup();
+    renderHospitalAppointmentsTable();
   }, 30000);
 })();
