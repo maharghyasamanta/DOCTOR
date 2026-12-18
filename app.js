@@ -6,9 +6,10 @@
     return;
   }
 
-  var persisted = S.loadPersistedState(window.localStorage);
+  var initNow = new Date();
+  var persisted = S.loadPersistedState(window.localStorage, initNow);
   var defaultDoctorId = persisted.doctors[0] ? persisted.doctors[0].id : '';
-  var defaultOpenDate = S.getDefaultOpenDate(new Date());
+  var defaultOpenDate = S.getDefaultOpenDate(initNow);
 
   function getInitialViewFromQuery() {
     try {
@@ -70,10 +71,12 @@
     landingClock: document.getElementById('landing-clock-display'),
     enterPatientBtn: document.getElementById('enter-patient-view-btn'),
     enterHospitalBtn: document.getElementById('enter-hospital-view-btn'),
+    landingDoctorsDateNote: document.getElementById('landing-doctors-date-note'),
     landingDoctorList: document.getElementById('landing-doctor-list'),
 
     // Patient View
     patientClock: document.getElementById('patient-clock-display'),
+    patientDoctorsOverview: document.getElementById('patient-doctors-overview'),
     patientBoardDoctor: document.getElementById('patient-board-doctor'),
     patientBoardDateText: document.getElementById('patient-board-date-text'),
     patientBoardDatePicker: document.getElementById('patient-board-date-picker'),
@@ -116,6 +119,7 @@
     kpiOpenSlotsNote: document.getElementById('kpi-open-slots-note'),
     kpiDoctorCount: document.getElementById('kpi-doctor-count'),
 
+    hospitalDoctorsOverview: document.getElementById('hospital-doctors-overview'),
     hospitalBoardDoctor: document.getElementById('hospital-board-doctor'),
     hospitalBoardDateText: document.getElementById('hospital-board-date-text'),
     hospitalBoardDatePicker: document.getElementById('hospital-board-date-picker'),
@@ -154,6 +158,7 @@
     hospitalEmptyTitle: document.getElementById('hospital-empty-title'),
     hospitalEmptyDesc: document.getElementById('hospital-empty-desc'),
     hospitalEmptyResetBtn: document.getElementById('hospital-empty-reset-filters-btn'),
+    hospitalLoadDemoBtn: document.getElementById('hospital-load-demo-btn'),
 
     // Dialogs
     notSelectableDialog: document.getElementById('not-selectable-dialog'),
@@ -304,10 +309,28 @@
   }
 
   function renderLandingDoctors() {
+    var now = new Date();
+    var openDate = S.getDefaultOpenDate(now);
+    var todayDDMMYY = S.formatDateDDMMYY(now);
+    var dayLabel = openDate === todayDDMMYY ? 'Today' : S.formatReadableDate(openDate);
+
+    if (dom.landingDoctorsDateNote) {
+      dom.landingDoctorsDateNote.textContent =
+        'Live availability for ' + dayLabel + ' (' + openDate + ')';
+    }
+
     dom.landingDoctorList.textContent = '';
     state.doctors.forEach(function (doc) {
-      var card = document.createElement('div');
+      var board = S.getSlotBoard(doc.id, openDate, state.appointments, now);
+
+      var card = document.createElement('button');
+      card.type = 'button';
       card.className = 'landing-doctor-item';
+      card.dataset.doctorId = doc.id;
+      card.setAttribute(
+        'aria-label',
+        doc.name + ', ' + doc.specialty + ', ' + board.freeCount + ' free slots on ' + openDate
+      );
 
       var nameEl = document.createElement('span');
       nameEl.className = 'landing-doctor-name';
@@ -317,9 +340,97 @@
       specEl.className = 'landing-doctor-spec';
       specEl.textContent = doc.specialty;
 
+      var availEl = document.createElement('span');
+      availEl.className = 'landing-doctor-avail tabular';
+      if (board.isSunday) {
+        availEl.classList.add('is-closed');
+        availEl.textContent = 'Sunday Closed';
+      } else {
+        var countsSpan = document.createElement('span');
+        countsSpan.textContent =
+          String(board.freeCount) +
+          ' free · ' +
+          String(board.bookedCount) +
+          ' booked';
+
+        var ctaSpan = document.createElement('span');
+        ctaSpan.className = 'landing-doctor-cta';
+        ctaSpan.textContent = 'Book Slot';
+
+        availEl.appendChild(countsSpan);
+        availEl.appendChild(ctaSpan);
+      }
+
+      card.addEventListener('click', function () {
+        state.patient.doctorId = doc.id;
+        state.patient.dateText = openDate;
+        state.patient.selectedSlot = '';
+        setActiveView('patient');
+      });
+
       card.appendChild(nameEl);
       card.appendChild(specEl);
+      card.appendChild(availEl);
       dom.landingDoctorList.appendChild(card);
+    });
+  }
+
+  function renderDoctorsOverview(viewKey) {
+    var els = getViewElements(viewKey);
+    var vState = els.viewState;
+    var container = els.doctorsOverview;
+    if (!container) {
+      return;
+    }
+
+    var now = new Date();
+    container.textContent = '';
+
+    state.doctors.forEach(function (doc) {
+      var board = S.getSlotBoard(doc.id, vState.dateText, state.appointments, now);
+      var isSelected = doc.id === vState.doctorId;
+
+      var card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'doc-avail-card' + (isSelected ? ' is-selected' : '');
+      card.dataset.doctorId = doc.id;
+      card.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+
+      var nameEl = document.createElement('span');
+      nameEl.className = 'doc-avail-name';
+      nameEl.textContent = doc.name;
+
+      var specEl = document.createElement('span');
+      specEl.className = 'doc-avail-spec';
+      specEl.textContent = doc.specialty;
+
+      var statsEl = document.createElement('span');
+      statsEl.className = 'doc-avail-stats tabular';
+      if (!board.validDate) {
+        statsEl.classList.add('is-closed');
+        statsEl.textContent = 'Invalid date';
+      } else if (board.isSunday) {
+        statsEl.classList.add('is-closed');
+        statsEl.textContent = 'Sunday Closed';
+      } else {
+        statsEl.textContent =
+          String(board.freeCount) +
+          ' free · ' +
+          String(board.bookedCount) +
+          ' booked';
+      }
+
+      card.addEventListener('click', function () {
+        vState.doctorId = doc.id;
+        vState.selectedSlot = '';
+        clearFormErrors(viewKey);
+        renderAll();
+      });
+
+      card.appendChild(nameEl);
+      card.appendChild(specEl);
+      card.appendChild(statsEl);
+      container.appendChild(card);
     });
   }
 
@@ -327,6 +438,7 @@
     if (viewKey === 'patient') {
       return {
         viewState: state.patient,
+        doctorsOverview: dom.patientDoctorsOverview,
         boardDoctor: dom.patientBoardDoctor,
         boardDateText: dom.patientBoardDateText,
         boardDatePicker: dom.patientBoardDatePicker,
@@ -346,6 +458,7 @@
     }
     return {
       viewState: state.hospital,
+      doctorsOverview: dom.hospitalDoctorsOverview,
       boardDoctor: dom.hospitalBoardDoctor,
       boardDateText: dom.hospitalBoardDateText,
       boardDatePicker: dom.hospitalBoardDatePicker,
@@ -485,6 +598,7 @@
     var els = getViewElements(viewKey);
     var vState = els.viewState;
     var now = new Date();
+    renderDoctorsOverview(viewKey);
     var board = S.getSlotBoard(vState.doctorId, vState.dateText, state.appointments, now);
     var activeDoctor = S.findDoctorById(state.doctors, vState.doctorId);
 
@@ -836,7 +950,7 @@
       var hint = document.createElement('div');
       hint.className = 'lookup-hint-box';
       hint.textContent =
-        'Enter your phone number or Booking ID above to view, cancel, or reschedule your appointments.';
+        'Enter your 10-digit Indian mobile number (e.g. +91 98765 43210) or Booking ID (e.g. APT-1001) above to view, cancel, or reschedule your appointments.';
       dom.patientLookupResults.appendChild(hint);
       return;
     }
@@ -982,11 +1096,13 @@
         dom.hospitalEmptyDesc.textContent =
           'Try clearing your search or switching back to All appointments.';
         dom.hospitalEmptyResetBtn.hidden = false;
+        dom.hospitalLoadDemoBtn.hidden = true;
       } else {
         dom.hospitalEmptyTitle.textContent = 'No scheduled appointments yet';
         dom.hospitalEmptyDesc.textContent =
-          'Book a free slot above to schedule the first appointment.';
+          'Book a free slot above or restore sample Indian demo patients.';
         dom.hospitalEmptyResetBtn.hidden = true;
+        dom.hospitalLoadDemoBtn.hidden = false;
       }
       return;
     }
@@ -1335,6 +1451,17 @@
     renderHospitalAppointmentsTable();
   });
 
+  dom.hospitalLoadDemoBtn.addEventListener('click', function () {
+    var now = new Date();
+    state.appointments = S.buildDemoAppointments(state.doctors, now);
+    state.nextBookingSeq = 1006;
+    state.patient.dateText = S.getDefaultOpenDate(now);
+    state.hospital.dateText = S.getDefaultOpenDate(now);
+    persist();
+    renderAll();
+    showStatusBanner('Loaded sample Indian demo patients across all 3 clinic doctors.', false);
+  });
+
   dom.hospitalClearAllBtn.addEventListener('click', function () {
     if (state.appointments.length === 0) {
       return;
@@ -1477,6 +1604,7 @@
 
   window.setInterval(function () {
     updateClockDisplays();
+    renderLandingDoctors();
     renderHospitalKPIs();
     renderSlotBoardForView('patient');
     renderSlotBoardForView('hospital');

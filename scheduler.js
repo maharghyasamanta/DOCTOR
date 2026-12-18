@@ -2,9 +2,10 @@
   'use strict';
 
   var STORAGE_KEYS = {
-    appointments: 'meridian_clinic_v2_appointments',
-    nextBookingSeq: 'meridian_clinic_v2_next_seq',
-    theme: 'meridian_clinic_v2_theme'
+    appointments: 'meridian_clinic_v3_appointments',
+    nextBookingSeq: 'meridian_clinic_v3_next_seq',
+    seeded: 'meridian_clinic_v3_seeded',
+    theme: 'meridian_clinic_v3_theme'
   };
 
   var SCHEDULE_CONFIG = {
@@ -347,12 +348,23 @@
     return { valid: true, value: cleaned, error: '' };
   }
 
-  // Normalize phone numbers by trimming spaces and ignoring dashes (plus formatting spaces/parens)
+  // Normalize Indian mobile numbers by trimming spaces, ignoring dashes/spaces, and stripping optional +91/91 prefix
   function normalizePhone(rawPhone) {
     if (typeof rawPhone !== 'string') {
       return '';
     }
-    return rawPhone.trim().replace(/[-\s()]+/g, '');
+    var cleaned = rawPhone.trim().replace(/[-\s]+/g, '');
+    if (cleaned.indexOf('+91') === 0) {
+      return cleaned.slice(3);
+    }
+    if (/^91\d{10}$/.test(cleaned)) {
+      return cleaned.slice(2);
+    }
+    return cleaned;
+  }
+
+  function formatIndianPhoneDisplay(tenDigits) {
+    return '+91 ' + tenDigits.slice(0, 5) + ' ' + tenDigits.slice(5);
   }
 
   function validatePhone(rawPhone) {
@@ -362,15 +374,15 @@
         valid: false,
         display: '',
         normalized: '',
-        error: 'Phone number is required.'
+        error: 'Indian mobile number is required.'
       };
     }
-    if (trimmed.length > 25) {
+    if (trimmed.length > 20) {
       return {
         valid: false,
         display: trimmed,
         normalized: '',
-        error: 'Phone number is too long (maximum 15 digits).'
+        error: 'Enter a valid 10-digit Indian mobile number (optional +91).'
       };
     }
     if (/^-/.test(trimmed)) {
@@ -389,39 +401,48 @@
         error: 'Phone number cannot contain decimals.'
       };
     }
-    if (!/^\+?[0-9\s()-]+$/.test(trimmed)) {
+    if (!/^\+?[0-9\s-]+$/.test(trimmed)) {
       return {
         valid: false,
         display: trimmed,
         normalized: '',
         error:
-          'Phone number may only contain digits, spaces, dashes, parentheses, and an optional leading +.'
+          'Only digits, spaces, dashes, and an optional +91 prefix are allowed.'
       };
     }
 
-    var stripped = normalizePhone(trimmed);
-    var digitsOnly = stripped.replace(/\D/g, '');
-    if (digitsOnly.length < 7 || digitsOnly.length > 15) {
+    var compact = trimmed.replace(/[-\s]+/g, '');
+    if (compact.charAt(0) === '+' && compact.indexOf('+91') !== 0) {
       return {
         valid: false,
         display: trimmed,
-        normalized: digitsOnly,
-        error: 'Phone number must contain between 7 and 15 digits.'
+        normalized: '',
+        error: 'Only Indian mobile numbers (+91) are supported.'
       };
     }
-    if (/^0+$/.test(digitsOnly)) {
+
+    var localDigits = normalizePhone(trimmed);
+    if (!/^\d{10}$/.test(localDigits)) {
       return {
         valid: false,
         display: trimmed,
-        normalized: digitsOnly,
-        error: 'Phone number cannot be all zeros.'
+        normalized: localDigits,
+        error: 'Enter a valid 10-digit Indian mobile number (optional +91).'
+      };
+    }
+    if (!/^[6-9]\d{9}$/.test(localDigits)) {
+      return {
+        valid: false,
+        display: trimmed,
+        normalized: localDigits,
+        error: 'Indian mobile numbers must be 10 digits starting with 6, 7, 8, or 9.'
       };
     }
 
     return {
       valid: true,
-      display: trimmed.replace(/\s+/g, ' '),
-      normalized: digitsOnly,
+      display: formatIndianPhoneDisplay(localDigits),
+      normalized: localDigits,
       error: ''
     };
   }
@@ -756,7 +777,7 @@
     if (!phoneCheck.valid) {
       return {
         valid: false,
-        error: 'Enter a valid Booking ID (e.g. APT-1001) or a 7–15 digit phone number.',
+        error: 'Enter a valid Booking ID (e.g. APT-1001) or 10-digit Indian mobile number (+91 optional).',
         matches: []
       };
     }
@@ -938,6 +959,95 @@
     }
   }
 
+  function buildDemoAppointments(doctors, now) {
+    var ref = now instanceof Date ? now : new Date();
+    var primaryDate = getDefaultOpenDate(ref);
+    var nextDay = addDaysDDMMYY(primaryDate, 1);
+    if (nextDay && isSunday(nextDay)) {
+      nextDay = addDaysDDMMYY(nextDay, 1);
+    }
+
+    var openPrimarySlots = BOOKABLE_SLOTS.filter(function (slot) {
+      return !isSlotInPast(primaryDate, slot.code, ref);
+    }).map(function (slot) {
+      return slot.code;
+    });
+
+    var slotA = openPrimarySlots[0] || '09:30';
+    var slotB = openPrimarySlots[2] || openPrimarySlots[1] || '11:00';
+    var slotC = openPrimarySlots[1] || openPrimarySlots[0] || '10:00';
+    var slotD = openPrimarySlots[openPrimarySlots.length > 4 ? 4 : 0] || '14:30';
+
+    var demoSpecs = [
+      {
+        bookingId: 'APT-1001',
+        patientName: 'Riya Sen',
+        digits: '9876543210',
+        doctorId: doctors[0].id,
+        date: primaryDate,
+        slot: slotA
+      },
+      {
+        bookingId: 'APT-1002',
+        patientName: 'Aarav Sharma',
+        digits: '9123456789',
+        doctorId: doctors[0].id,
+        date: primaryDate,
+        slot: slotB
+      },
+      {
+        bookingId: 'APT-1003',
+        patientName: 'Priya Nair',
+        digits: '9830124567',
+        doctorId: doctors[1].id,
+        date: primaryDate,
+        slot: slotC
+      },
+      {
+        bookingId: 'APT-1004',
+        patientName: 'Vikram Verma',
+        digits: '8777019283',
+        doctorId: doctors[2].id,
+        date: primaryDate,
+        slot: slotD
+      }
+    ];
+
+    if (nextDay) {
+      demoSpecs.push({
+        bookingId: 'APT-1005',
+        patientName: 'Ananya Mukherjee',
+        digits: '7003284190',
+        doctorId: doctors[1].id,
+        date: nextDay,
+        slot: '10:30'
+      });
+    }
+
+    var seenDocSlot = {};
+    var seeded = [];
+    demoSpecs.forEach(function (spec) {
+      var key = spec.doctorId + '|' + spec.date + '|' + spec.slot;
+      if (seenDocSlot[key]) {
+        return;
+      }
+      seenDocSlot[key] = true;
+      seeded.push({
+        id: spec.bookingId,
+        bookingId: spec.bookingId,
+        patientName: spec.patientName,
+        phone: formatIndianPhoneDisplay(spec.digits),
+        normalizedPhone: spec.digits,
+        doctorId: spec.doctorId,
+        date: spec.date,
+        slot: spec.slot,
+        createdAt: ref.toISOString()
+      });
+    });
+
+    return sortAppointments(seeded);
+  }
+
   function sanitizeStoredAppointments(raw, doctors) {
     if (!Array.isArray(raw)) {
       return [];
@@ -951,12 +1061,12 @@
       var hasDoc = Boolean(findDoctorById(doctors, item.doctorId));
       var parsedDate = parseDDMMYY(item.date);
       var slotInfo = SLOT_MAP[item.slot];
-      var digits = normalizePhone(item.normalizedPhone || item.phone || '').replace(/\D/g, '');
+      var phoneCheck = validatePhone(item.normalizedPhone || item.phone || '');
       if (
         typeof item.id === 'string' &&
         typeof item.patientName === 'string' &&
         item.patientName.trim() &&
-        digits.length >= 7 &&
+        phoneCheck.valid &&
         hasDoc &&
         parsedDate &&
         slotInfo &&
@@ -966,8 +1076,8 @@
           id: item.id,
           bookingId: item.bookingId || item.id,
           patientName: normalizeWhitespace(item.patientName),
-          phone: item.phone || digits,
-          normalizedPhone: digits,
+          phone: phoneCheck.display,
+          normalizedPhone: phoneCheck.normalized,
           doctorId: item.doctorId,
           date: parsedDate.ddmmyy,
           slot: item.slot,
@@ -979,10 +1089,12 @@
     return sortAppointments(valid);
   }
 
-  function loadPersistedState(storage) {
+  function loadPersistedState(storage, now) {
+    var ref = now instanceof Date ? now : new Date();
     var doctors = DEFAULT_DOCTORS.slice();
     var appointments = [];
     var rawAppointments = safeStorageGet(storage, STORAGE_KEYS.appointments);
+    var alreadySeeded = safeStorageGet(storage, STORAGE_KEYS.seeded);
 
     if (rawAppointments !== null) {
       try {
@@ -993,6 +1105,10 @@
       } catch (_err) {
         appointments = [];
       }
+    } else if (!alreadySeeded) {
+      appointments = buildDemoAppointments(doctors, ref);
+      safeStorageSet(storage, STORAGE_KEYS.appointments, JSON.stringify(appointments));
+      safeStorageSet(storage, STORAGE_KEYS.seeded, '1');
     }
 
     var rawSeq = safeStorageGet(storage, STORAGE_KEYS.nextBookingSeq);
@@ -1009,6 +1125,10 @@
         }
       }
     });
+
+    if (!alreadySeeded) {
+      safeStorageSet(storage, STORAGE_KEYS.nextBookingSeq, String(nextBookingSeq));
+    }
 
     var savedTheme = safeStorageGet(storage, STORAGE_KEYS.theme);
     var theme = savedTheme === 'dark' ? 'dark' : 'light';
@@ -1032,6 +1152,7 @@
       STORAGE_KEYS.nextBookingSeq,
       String(state.nextBookingSeq || 1001)
     );
+    safeStorageSet(storage, STORAGE_KEYS.seeded, '1');
     if (state.theme) {
       safeStorageSet(storage, STORAGE_KEYS.theme, state.theme);
     }
@@ -1062,6 +1183,7 @@
     isSlotInPast: isSlotInPast,
     validatePersonName: validatePersonName,
     normalizePhone: normalizePhone,
+    formatIndianPhoneDisplay: formatIndianPhoneDisplay,
     validatePhone: validatePhone,
     findDoctorById: findDoctorById,
     validateBookingRequest: validateBookingRequest,
@@ -1073,6 +1195,7 @@
     getSlotBoard: getSlotBoard,
     getAppointmentStatus: getAppointmentStatus,
     getSummaryMetrics: getSummaryMetrics,
+    buildDemoAppointments: buildDemoAppointments,
     loadPersistedState: loadPersistedState,
     savePersistedState: savePersistedState
   };

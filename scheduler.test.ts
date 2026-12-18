@@ -67,18 +67,39 @@ test('3. parses dd-mm-yy dates strictly without timezone shift and rejects inval
   }
 });
 
-test('4. validates name and phone edge cases and normalizes spaces and dashes', () => {
+test('4. enforces Indian-only 10-digit mobile numbers (optional +91, starts with 6-9) and normalizes spaces/dashes', () => {
   for (const bad of ['', '   ', '0', '-5', '12.34', 'A', '12345', '@@@', 'X'.repeat(85)]) {
     assert.equal(S.validatePersonName(bad).valid, false);
   }
-  for (const bad of ['', '0', '0000000000', '-9876543210', '987.654.3210', '12345', 'abc9876543', '12345678901234567890123456']) {
-    assert.equal(S.validatePhone(bad).valid, false);
+  // Reject non-Indian (+1, +44, US 415..., starts with 0-5, wrong length, negative, decimal)
+  const badPhones = [
+    '',
+    '0',
+    '0000000000',
+    '-9876543210',
+    '987.654.3210',
+    '12345',
+    '1234567890',
+    '5551234567',
+    '+1 415 555 0184',
+    '+44 7700 900123',
+    '(415) 555-0184',
+    'abc9876543',
+    '987654321099'
+  ];
+  for (const bad of badPhones) {
+    assert.equal(S.validatePhone(bad).valid, false, `Expected non-Indian/invalid phone rejected: "${bad}"`);
   }
-  const p1 = S.validatePhone('  987-654-3210  ');
-  const p2 = S.validatePhone('9876543210');
+
+  const p1 = S.validatePhone('  +91 98765-43210  ');
+  const p2 = S.validatePhone('98765 43210');
+  const p3 = S.validatePhone('9876543210');
   assert.equal(p1.valid, true);
   assert.equal(p2.valid, true);
-  assert.equal(p1.normalized, p2.normalized);
+  assert.equal(p3.valid, true);
+  assert.equal(p1.normalized, '9876543210');
+  assert.equal(p2.normalized, '9876543210');
+  assert.equal(p1.display, '+91 98765 43210');
 });
 
 test('5. blocks past dates, past slots today, Sundays, lunch break, doctor clash, and patient cross-doctor clash', () => {
@@ -224,18 +245,23 @@ test('7. summary counts today vs upcoming and storage persists cleanly without r
     setItem: (k: string, v: string) => { store.set(k, v); }
   };
 
-  // Fresh load has 0 bookings and 3 preloaded doctors
-  const fresh = S.loadPersistedState(mockStorage);
+  // Fresh load seeds valid Indian demo appointments across all 3 doctors
+  const fresh = S.loadPersistedState(mockStorage, NOW);
   assert.equal(fresh.doctors.length, 3);
-  assert.equal(fresh.appointments.length, 0);
+  assert.ok(fresh.appointments.length >= 4);
+  for (const appt of fresh.appointments) {
+    assert.match(appt.normalizedPhone, /^[6-9]\d{9}$/);
+    assert.match(appt.phone, /^\+91 [6-9]\d{4} \d{5}$/);
+  }
 
+  // Clearing all appointments persists [] without re-seeding
   S.savePersistedState(mockStorage, {
-    appointments,
-    nextBookingSeq: 1004,
+    appointments: [],
+    nextBookingSeq: 1006,
     theme: 'dark'
   });
-  const reloaded = S.loadPersistedState(mockStorage);
-  assert.equal(reloaded.appointments.length, 3);
-  assert.equal(reloaded.nextBookingSeq, 1004);
-  assert.equal(reloaded.theme, 'dark');
+  const reloadedEmpty = S.loadPersistedState(mockStorage, NOW);
+  assert.equal(reloadedEmpty.appointments.length, 0);
+  assert.equal(reloadedEmpty.nextBookingSeq, 1006);
+  assert.equal(reloadedEmpty.theme, 'dark');
 });

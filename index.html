@@ -148,9 +148,12 @@
         </div>
 
         <section class="landing-doctors" aria-labelledby="landing-doctors-title">
-          <h2 id="landing-doctors-title" class="section-heading-sm">
-            Clinic Doctors
-          </h2>
+          <div class="section-heading-row">
+            <h2 id="landing-doctors-title" class="section-heading-sm">
+              Available Doctors
+            </h2>
+            <span id="landing-doctors-date-note" class="section-heading-meta tabular"></span>
+          </div>
           <div id="landing-doctor-list" class="landing-doctor-grid"></div>
         </section>
       </section>
@@ -192,10 +195,18 @@
                   Available Appointment Slots
                 </h2>
                 <p class="panel-desc">
-                  Choose a doctor and date, then click any green Free slot to select it.
+                  All clinic doctors and their live availability for the selected date. Select a doctor and click any green Free slot.
                 </p>
               </div>
             </div>
+
+            <div
+              id="patient-doctors-overview"
+              class="doctors-availability-grid"
+              role="group"
+              aria-label="All doctors availability"
+              data-testid="patient-doctors-overview"
+            ></div>
 
             <div class="board-controls">
               <div class="form-field board-doctor-field">
@@ -331,17 +342,17 @@
               </div>
 
               <div class="form-field">
-                <label for="patient-book-phone" class="form-label">Phone Number</label>
+                <label for="patient-book-phone" class="form-label">Phone Number (India +91)</label>
                 <input
                   type="tel"
                   id="patient-book-phone"
                   class="form-control tabular"
-                  placeholder="e.g. 98765-43210"
+                  placeholder="e.g. +91 98765 43210"
                   autocomplete="tel"
-                  maxlength="25"
+                  maxlength="20"
                   required
                 />
-                <span class="field-hint">7–15 digits (spaces trimmed, dashes ignored for clash check).</span>
+                <span class="field-hint">10-digit Indian mobile number starting with 6–9 (+91 optional; spaces &amp; dashes ignored).</span>
                 <span id="patient-book-phone-error" class="field-error" aria-live="polite"></span>
               </div>
 
@@ -434,7 +445,7 @@
                 type="text"
                 id="patient-lookup-input"
                 class="form-control tabular"
-                placeholder="Enter phone number (e.g. 98765-43210) or Booking ID (e.g. APT-1001)"
+                placeholder="Enter Indian mobile (e.g. +91 98765 43210) or Booking ID (e.g. APT-1001)"
               />
             </div>
             <button type="submit" id="patient-lookup-submit-btn" class="btn btn-primary">
@@ -516,10 +527,18 @@
                   Doctor Slot Grid
                 </h2>
                 <p class="panel-desc">
-                  Shows Free, Booked (with patient name), Past, and Lunch Break slots for the selected doctor and date.
+                  All doctors availability for the selected date, plus Free, Booked (with patient name), Past, and Lunch Break slots.
                 </p>
               </div>
             </div>
+
+            <div
+              id="hospital-doctors-overview"
+              class="doctors-availability-grid"
+              role="group"
+              aria-label="All doctors availability"
+              data-testid="hospital-doctors-overview"
+            ></div>
 
             <div class="board-controls">
               <div class="form-field board-doctor-field">
@@ -655,17 +674,17 @@
               </div>
 
               <div class="form-field">
-                <label for="hospital-book-phone" class="form-label">Phone Number</label>
+                <label for="hospital-book-phone" class="form-label">Phone Number (India +91)</label>
                 <input
                   type="tel"
                   id="hospital-book-phone"
                   class="form-control tabular"
-                  placeholder="e.g. 98765-43210"
+                  placeholder="e.g. +91 91234 56789"
                   autocomplete="tel"
-                  maxlength="25"
+                  maxlength="20"
                   required
                 />
-                <span class="field-hint">7–15 digits (spaces trimmed, dashes ignored).</span>
+                <span class="field-hint">10-digit Indian mobile number starting with 6–9 (+91 optional; spaces &amp; dashes ignored).</span>
                 <span id="hospital-book-phone-error" class="field-error" aria-live="polite"></span>
               </div>
 
@@ -767,7 +786,7 @@
                 type="search"
                 id="hospital-search-input"
                 class="form-control"
-                placeholder="Search by patient name, phone number, or Booking ID..."
+                placeholder="Search by patient name, Indian mobile (+91), or Booking ID..."
               />
             </div>
 
@@ -815,6 +834,14 @@
                 hidden
               >
                 Reset Filters
+              </button>
+              <button
+                type="button"
+                id="hospital-load-demo-btn"
+                class="btn btn-secondary btn-sm"
+                hidden
+              >
+                Load Demo Patients
               </button>
             </div>
           </div>

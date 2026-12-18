@@ -375,11 +375,24 @@ body {
   gap: 0.75rem;
 }
 
+.section-heading-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
 .section-heading-sm {
   margin: 0;
   font-size: 0.9375rem;
   font-weight: 700;
   color: var(--text-secondary);
+}
+
+.section-heading-meta {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
 }
 
 .landing-doctor-grid {
@@ -389,13 +402,32 @@ body {
 }
 
 .landing-doctor-item {
+  appearance: none;
+  font-family: inherit;
+  text-align: left;
+  width: 100%;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   padding: 1rem 1.15rem;
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.25rem;
+  cursor: pointer;
+}
+
+:root:not(.theme-switching) .landing-doctor-item {
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.landing-doctor-item:hover {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+.landing-doctor-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .landing-doctor-name {
@@ -406,6 +438,95 @@ body {
 
 .landing-doctor-spec {
   font-size: 0.84375rem;
+  color: var(--text-muted);
+}
+
+.landing-doctor-avail {
+  margin-top: 0.35rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--success-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.landing-doctor-avail.is-closed {
+  color: var(--text-muted);
+}
+
+.landing-doctor-cta {
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+/* All Doctors Availability Strip (Patient & Hospital Views) */
+.doctors-availability-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.doc-avail-card {
+  appearance: none;
+  font-family: inherit;
+  text-align: left;
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  cursor: pointer;
+}
+
+:root:not(.theme-switching) .doc-avail-card {
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.doc-avail-card:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-subtle);
+}
+
+.doc-avail-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.doc-avail-card.is-selected {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.doc-avail-name {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.doc-avail-spec {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.doc-avail-stats {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--success-text);
+}
+
+.doc-avail-stats.is-closed {
   color: var(--text-muted);
 }
 
@@ -1320,6 +1441,7 @@ body {
 
   .portal-grid,
   .landing-doctor-grid,
+  .doctors-availability-grid,
   .board-controls {
     grid-template-columns: 1fr;
   }
